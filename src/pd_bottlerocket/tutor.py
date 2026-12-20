@@ -459,6 +459,8 @@ class TutorHandler(BaseHTTPRequestHandler):
             body = files("pd_bottlerocket").joinpath("tutor_ui", name).read_bytes()
             if name == "index.html":
                 body = body.replace(b"__TUTOR_TOKEN__", self.server.token.encode())
+                body = body.replace(b'<form id="connection-form">', b'<form id="connection-form" hidden>')
+                body = body.replace(b'<div id="local-agent-settings" hidden>', b'<div id="local-agent-settings">')
             self._send(200, body, mime)
         elif url.path.startswith("/editor/") and self.server.editor is not None:
             self._send_editor(url.path.removeprefix("/editor/"))

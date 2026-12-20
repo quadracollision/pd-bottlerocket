@@ -76,6 +76,31 @@
       <h2 id="settings-title">Settings</h2>
       <button id="settings-close" type="button" aria-label="Close settings">×</button>
     </div>
+    <section class="agent-settings" aria-labelledby="agent-settings-title">
+      <h3 id="agent-settings-title">Agent connection</h3>
+      <form id="connection-form">
+        <p>Start the connector with your chosen agent. Enter its port and code if the fields are empty.
+          <a href="https://github.com/quadracollision/pd-bottlerocket/blob/main/connect_agent.md">Connect an agent</a>
+        </p>
+        <div class="connection-fields">
+          <label class="settings-field" for="connector-port">Local port
+            <input type="number" id="connector-port" min="1" max="65535" value="8765" required>
+          </label>
+          <label class="settings-field" for="connector-code">Connector code
+            <input type="password" id="connector-code" autocomplete="off" required>
+          </label>
+        </div>
+        <div class="chat-actions">
+          <button id="connect" type="submit">Connect</button>
+          <button id="disconnect" type="button" hidden>Disconnect</button>
+        </div>
+        <p id="connection-status" role="status"></p>
+      </form>
+      <div id="local-agent-settings" hidden>
+        <p id="local-agent-status" role="status">Connecting to the local agent…</p>
+        <p><a href="https://github.com/quadracollision/pd-bottlerocket/blob/main/connect_agent.md">Change or connect an agent</a></p>
+      </div>
+    </section>
     <label class="settings-field" for="theme">Appearance
       <select id="theme"><option value="light">Light</option><option value="dark">Dark</option></select>
     </label>
@@ -94,23 +119,6 @@
         <select data-panel="editor-pane"><option value="dock">Docked</option><option value="float">Floating</option></select>
       </label>
     </fieldset>
-    <form id="connection-form" hidden>
-      <h3>Agent connection</h3>
-      <p>Start the connector with your chosen agent. Enter its port and code if the fields are empty.
-        <a href="https://github.com/quadracollision/pd-bottlerocket/blob/main/connect_agent.md">Connect an agent</a>
-      </p>
-      <label class="settings-field" for="connector-port">Local port
-        <input type="number" id="connector-port" min="1" max="65535" value="8765" required>
-      </label>
-      <label class="settings-field" for="connector-code">Connector code
-        <input type="password" id="connector-code" autocomplete="off" required>
-      </label>
-      <div class="chat-actions">
-        <button id="connect" type="submit">Connect</button>
-        <button id="disconnect" type="button" hidden>Disconnect</button>
-      </div>
-      <p id="connection-status" role="status"></p>
-    </form>
   </dialog>
 </body>
 </html>

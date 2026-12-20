@@ -1,6 +1,7 @@
 """Assemble the GitHub Pages site from a published pd-js checkout."""
 
 import argparse
+from hashlib import sha256
 from pathlib import Path
 import shutil
 
@@ -18,8 +19,13 @@ def main() -> None:
 
     assets = Path(__file__).resolve().parents[1] / "src" / "pd_bottlerocket" / "tutor_ui"
     args.output.mkdir(parents=True, exist_ok=True)
-    for name in ("index.html", "tutor.js", "tutor.css"):
-        shutil.copyfile(assets / name, args.output / name)
+    index = (assets / "index.html").read_text(encoding="utf-8")
+    for name in ("tutor.js", "tutor.css"):
+        data = (assets / name).read_bytes()
+        (args.output / name).write_bytes(data)
+        revision = sha256(data).hexdigest()[:12]
+        index = index.replace(f'="./{name}"', f'="./{name}?v={revision}"')
+    (args.output / "index.html").write_text(index, encoding="utf-8")
     editor = args.output / "editor"
     shutil.copytree(args.pd_js, editor, ignore=shutil.ignore_patterns(".git", ".nojekyll"))
     shutil.copyfile(assets / "tutor-bridge.mjs", editor / "tutor-bridge.mjs")
