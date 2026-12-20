@@ -46,10 +46,9 @@ Restart Qwen Code and run `qwen mcp list` to check the connection. Try asking:
 > Make a 5/4 kick with a pitch slider. Save the patch and show me the SVG.
 
 Files go to `~/Documents/Pure Data Diagrams`. The SVG opens in your default
-viewer. For an offline session, have your local Qwen model ready before you
-disconnect.
+viewer. 
 
-For a bigger patch, ask Qwen to put the clock, voices, or effects in separate
+For a bigger patches, ask Qwen to put the clock, voices, or effects in separate
 subpatches. Open a `[pd name]` box in Pd to see what's inside, or click the box
 in the SVG to jump to that canvas.
 
