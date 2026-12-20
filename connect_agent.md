@@ -34,9 +34,6 @@ model ID. For example, this uses DeepSeek's API.
 uv run pd-bottlerocket --web --allow-cloud --endpoint https://api.deepseek.com --model your-model
 ```
 
-The connector sends lesson context to the agent you choose. Provider credentials
-stay on your computer.
-
 ## Pair the browser
 
 The connector opens [Bottlerocket](https://quadracollision.github.io/pd-bottlerocket/)
@@ -46,9 +43,6 @@ Keep the connector running while you use the tutor.
 
 With `--no-browser`, open Bottlerocket yourself and enter the port and code
 from the terminal in **Settings**.
-
-If port 8765 is in use or you want to run two agents at once, give the second
-connector a different port. Pair each tab with its own connector.
 
 ```sh
 uv run pd-bottlerocket --web --backend codex --port 8769
