@@ -10,21 +10,13 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 26 26"><path d="M4 4h9v7H4zM13 16h9v7h-9zM8.5 11v3h9v2"/></svg></span><h1>pd-bottlerocket</h1></div>
-    <span class="model-status"><span></span> Local Qwen</span>
+    <h1>pd-bottlerocket</h1>
   </header>
   <main>
     <section class="lesson" aria-labelledby="lesson-title">
       <div class="pane-header"><h2 id="lesson-title">Lesson</h2><button class="text-button" id="reset" type="button">New lesson</button></div>
       <div id="conversation" class="conversation" aria-live="polite">
-        <div id="welcome">
-          <h3>What are you building?</h3>
-          <p>Ask Qwen for one step at a time. Build it in Pd, then save to check your patch.</p>
-          <div class="suggestions">
-            <button type="button" data-prompt="Teach me to build a 5/4 kick in Vanilla Pd. Start with the clock and give me one step at a time.">Build a 5/4 kick <span aria-hidden="true">↗</span></button>
-            <button type="button" data-prompt="Teach me how to make a detuned pad in Vanilla Pd. Give me one step at a time.">Make a detuned pad <span aria-hidden="true">↗</span></button>
-          </div>
-        </div>
+        <p id="welcome">Ask Qwen for a step, then build it in Pd.</p>
       </div>
       <form id="prompt-form" class="composer">
         <label class="visually-hidden" for="prompt">Ask Qwen about this patch</label>

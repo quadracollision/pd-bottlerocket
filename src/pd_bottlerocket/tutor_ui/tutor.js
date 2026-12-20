@@ -185,10 +185,6 @@ byId("prompt").addEventListener("keydown", event => {
     byId("prompt-form").requestSubmit();
   }
 });
-conversation.addEventListener("click", event => {
-  const suggestion = event.target.closest("[data-prompt]");
-  if (suggestion) ask(suggestion.dataset.prompt);
-});
 byId("patch-form").addEventListener("submit", event => {
   event.preventDefault();
   state.path = byId("patch").value.trim();
