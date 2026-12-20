@@ -65,6 +65,31 @@ def test_reference_message_has_pd_notch_and_numeric_message_check_keeps_its_kind
     assert result["checks"][0]["label"] == "Message “36”"
 
 
+def test_reference_draws_long_selector_with_pd_ports_and_straight_cords():
+    selector = "sel " + " ".join(str(step) for step in range(16))
+    [preview] = lesson_reference([
+        LessonCheck(source="inlet", target=selector),
+        LessonCheck(source=selector, outlet=7, target="43", target_kind="message"),
+        LessonCheck(source=selector, outlet=0, target="36", target_kind="message"),
+        LessonCheck(source=selector, outlet=3, target="39", target_kind="message"),
+    ])
+    svg = ET.fromstring(preview["svg"])
+    assert "stroke-dasharray" not in preview["svg"]
+    selection = svg.find(f".//{{*}}g[@data-pd-label='{selector}']")
+    assert [label.text for label in selection.findall("{*}text")] == [selector]
+    box = selection.find("{*}rect[@class='shape']")
+    outlets = selection.findall("{*}rect[@class='port']")[1:]
+    assert len(outlets) == 17
+    assert float(outlets[0].get("x")) == float(box.get("x"))
+    wires = svg.findall("{*}polyline")
+    assert all(len(wire.get("points").split()) == 2 for wire in wires)
+    notes = {box["label"]: box["x"] for box in preview["boxes"]}
+    assert notes["36"] < notes["39"] < notes["43"]
+    for wire, index in zip(wires[1:], (7, 0, 3)):
+        start_x = float(wire.get("points").split()[0].split(",")[0])
+        assert start_x == float(outlets[index].get("x")) + 3
+
+
 def test_number_box_reference_shows_put_menu_name_and_checks_real_box():
     checks = [
         LessonCheck(source="floatatom", source_kind="number"),

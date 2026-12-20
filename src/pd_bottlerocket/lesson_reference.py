@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from html import escape
 from math import ceil, floor
 from typing import TypedDict
 
-from .diagram_layout import patch_cords, positions
-from .models import ConnectionSpec, NodeSpec, PatchSpec
+from .diagram_layout import pd_port_x, positions
+from .models import ConnectionSpec, NodeSpec, PatchSpec, is_signal_connection
 from .patch_checker import Box, LessonBoxKind, LessonCheck, _ports, is_number_box_check
 from .render import _svg_node
 
@@ -72,8 +73,21 @@ def _box_ports(node: NodeSpec) -> tuple[int, int]:
 
 
 def _preview(canvas: _ReferenceCanvas, title: str) -> ReferencePreview:
-    spec = PatchSpec.model_construct(nodes=list(canvas.nodes.values()), connections=list(canvas.cords.values()))
-    boxes = positions(spec, 20)
+    edges = list(canvas.cords.values())
+    nodes = list(canvas.nodes.values())
+    incoming = Counter(edge.target for edge in edges)
+    outgoing = Counter(edge.source for edge in edges)
+    node_order = {node.id: index for index, node in enumerate(nodes)}
+    # Keep one-cord branches of a fan-out in the same order as the parent's outlets.
+    order = {
+        edge.target: node_order[edge.source] * 16 + edge.outlet
+        for edge in edges if incoming[edge.target] == 1 and outgoing[edge.source] > 1
+    }
+    spec = PatchSpec.model_construct(
+        nodes=[node.model_copy(update={"x": order[node.id]}) if node.id in order else node for node in nodes],
+        connections=edges,
+    )
+    boxes = positions(spec, 20, pd_style=True)
     inlet_counts = {}
     outlet_counts = {}
     for node in spec.nodes:
@@ -81,32 +95,36 @@ def _preview(canvas: _ReferenceCanvas, title: str) -> ReferencePreview:
     for edge in spec.connections:
         inlet_counts[edge.target] = max(inlet_counts[edge.target], edge.inlet + 1)
         outlet_counts[edge.source] = max(outlet_counts[edge.source], edge.outlet + 1)
-    routes = patch_cords(spec, boxes, inlet_counts, outlet_counts)
     xs = [value for box in boxes.values() for value in (box.x, box.right)]
     ys = [value for box in boxes.values() for value in (box.y, box.bottom)]
-    for route in routes:
-        xs.extend(x for x, _ in route)
-        ys.extend(y for _, y in route)
     x, y = floor(min(xs)) - 10, floor(min(ys)) - 10
     width, height = ceil(max(xs)) - x + 10, ceil(max(ys)) - y + 10
-    wires = "".join(
-        '<polyline points="' + " ".join(f"{px:g},{py:g}" for px, py in route) + '"/>'
-        for route in routes
-    )
+    wires = []
+    nodes_by_id = {node.id: node for node in spec.nodes}
+    for edge in edges:
+        source, target = boxes[edge.source], boxes[edge.target]
+        from_x = pd_port_x(source, edge.outlet, outlet_counts[edge.source])
+        to_x = pd_port_x(target, edge.inlet, inlet_counts[edge.target])
+        stroke = 2 if is_signal_connection(nodes_by_id[edge.source], edge) else 1
+        wires.append(
+            f'<polyline points="{from_x:g},{source.bottom:g} {to_x:g},{target.y:g}" '
+            f'stroke-width="{stroke}"/>'
+        )
     nodes = "".join(
-        _svg_node(node, boxes[node.id], inlet_counts[node.id], outlet_counts[node.id])
+        _svg_node(node, boxes[node.id], inlet_counts[node.id], outlet_counts[node.id], pd_style=True)
         for node in spec.nodes
     )
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="{x} {y} {width} {height}" role="img">
 <title>{escape(title)}</title>
 <style>
-.shape {{ fill: #fff; stroke: #555; stroke-width: 1; }}
-.port {{ fill: #555; }}
-.gui-icon, .gui-ink {{ fill: none; stroke: #555; }}
-text {{ fill: #222; font: 14px monospace; }}
-polyline {{ fill: none; stroke: #777; stroke-width: 1.25; stroke-dasharray: 4 3; }}
+.shape {{ fill: #fff; stroke: #000; stroke-width: 1; }}
+.port {{ fill: #000; }}
+.gui-icon, .gui-ink {{ fill: none; stroke: #000; }}
+text {{ fill: #000; font: bold 12px "DejaVu Sans Mono", "Courier New", monospace; }}
+polyline {{ fill: none; stroke: #000; }}
 </style>
-{wires}{nodes}
+<rect x="{x}" y="{y}" width="{width}" height="{height}" fill="#fff"/>
+{''.join(wires)}{nodes}
 </svg>"""
 
     hotspots = []

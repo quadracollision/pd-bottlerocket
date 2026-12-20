@@ -13,7 +13,7 @@ import subprocess
 import sys
 import textwrap
 
-from .diagram_layout import Box, Point, label_lines, patch_cords, port_x, positions
+from .diagram_layout import Box, Point, label_lines, patch_cords, pd_port_x, port_x, positions
 from .models import NodeSpec, PatchSpec, _numeric_ramp_segments, is_signal_connection
 from .verbose_comments import explain_box
 
@@ -61,6 +61,7 @@ def _svg_node(
     note_index: int | None = None,
     *,
     canvas_id: str = "",
+    pd_style: bool = False,
 ) -> str:
     label = escape(node.display_label, quote=True)
     caption = f"{node.display_label} — {node.note}" if node.note else node.display_label
@@ -88,17 +89,21 @@ def _svg_node(
         parts.append(
             f'<rect x="{x}" y="{y}" width="{w}" height="{h}" class="shape"/>'
         )
-    text_x = x + 11
-    if node.kind == "toggle":
+    text_x = x + (2 if pd_style else 11)
+    if node.kind == "toggle" and not pd_style:
         parts.append(f'<rect x="{x+9}" y="{y+9}" width="13" height="13" rx="2" class="gui-icon"/>')
         parts.append(f'<path d="M {x+12} {y+12} L {x+19} {y+19} M {x+19} {y+12} L {x+12} {y+19}" class="gui-ink"/>')
         text_x += 19
     if node.kind == "bang":
-        parts.append(f'<circle cx="{x+15}" cy="{y+16}" r="6" class="gui-icon"/>')
-        text_x += 19
-    lines = label_lines(node)
+        if pd_style:
+            parts.append(f'<circle cx="{x+w/2}" cy="{y+h/2}" r="6" class="gui-icon"/>')
+        else:
+            parts.append(f'<circle cx="{x+15}" cy="{y+16}" r="6" class="gui-icon"/>')
+            text_x += 19
+    lines = [] if pd_style and node.kind in {"toggle", "bang"} else label_lines(node, pd_style=pd_style)
+    baseline, leading = (14, 15) if pd_style else (19, 17)
     for index, line in enumerate(lines):
-        parts.append(f'<text x="{text_x}" y="{y+19+17*index}" class="box-label">{escape(line)}</text>')
+        parts.append(f'<text x="{text_x}" y="{y+baseline+leading*index}" class="box-label">{escape(line)}</text>')
     if node.kind == "slider" and node.value is not None:
         left, end = x + 12, right - 12
         track_y = bottom - 23
@@ -110,16 +115,19 @@ def _svg_node(
             f'<text x="{left}" y="{bottom-8}" class="box-value">{node.minimum:g}–{node.maximum:g}</text>'
             f'<text x="{end}" y="{bottom-8}" text-anchor="end" class="box-value">{node.value:g}</text>'
         )
-    if node.kind == "number" and node.value is not None:
+    if node.kind == "number" and node.value is not None and not pd_style:
         parts.append(f'<text x="{text_x}" y="{bottom-7}" class="box-value">{node.value:g}</text>')
 
     if node.kind != "comment":
+        anchor_x = pd_port_x if pd_style else port_x
+        port_height = 2 if pd_style else 4
         for index in range(inlet_count):
-            px = port_x(box, index, inlet_count)
-            parts.append(f'<rect x="{px-3}" y="{y-2}" width="6" height="4" class="port"><title>Inlet {index+1}</title></rect>')
+            px = anchor_x(box, index, inlet_count)
+            inlet_y = y if pd_style else y - 2
+            parts.append(f'<rect x="{px-3}" y="{inlet_y}" width="6" height="{port_height}" class="port"><title>Inlet {index+1}</title></rect>')
         for index in range(outlet_count):
-            px = port_x(box, index, outlet_count)
-            parts.append(f'<rect x="{px-3}" y="{bottom-2}" width="6" height="4" class="port"><title>Outlet {index+1}</title></rect>')
+            px = anchor_x(box, index, outlet_count)
+            parts.append(f'<rect x="{px-3}" y="{bottom-2}" width="6" height="{port_height}" class="port"><title>Outlet {index+1}</title></rect>')
 
     if note_index is not None:
         badge_x, badge_y = right - 1, y + 1

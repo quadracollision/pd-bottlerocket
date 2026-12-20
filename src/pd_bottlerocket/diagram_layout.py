@@ -30,8 +30,10 @@ DRAWING_WIDTH = 800
 CLEARANCE = 8
 
 
-def label_lines(node: NodeSpec) -> list[str]:
-    limit = 59 if node.kind == "comment" else 34
+def label_lines(node: NodeSpec, *, pd_style: bool = False) -> list[str]:
+    if pd_style and node.kind == "number":
+        return [f"{node.value:g}" if node.value is not None else "0"]
+    limit = 60 if pd_style else 59 if node.kind == "comment" else 34
     return textwrap.wrap(" ".join(node.display_label.split()), limit) or [node.display_label]
 
 
@@ -95,10 +97,20 @@ def _layers(spec: PatchSpec) -> dict[int, list[NodeSpec]]:
     return layers
 
 
-def positions(spec: PatchSpec, top: int) -> dict[str, Box]:
+def _pd_size(node: NodeSpec) -> tuple[int, int]:
+    lines = label_lines(node, pd_style=True)
+    width = 7 * max(3, max(map(len, lines))) + 4
+    if node.kind in {"toggle", "bang"}:
+        return 19, 19
+    if node.kind == "slider":
+        return 128, 19
+    return width, 15 * len(lines) + 4
+
+
+def positions(spec: PatchSpec, top: int, *, pd_style: bool = False) -> dict[str, Box]:
     layers = _layers(spec)
-    sizes = {n.id: _size(n) for n in spec.nodes}
-    gap = 30
+    sizes = {n.id: (_pd_size(n) if pd_style else _size(n)) for n in spec.nodes}
+    gap = 22 if pd_style else 30
     rows: list[tuple[list[NodeSpec], int]] = []
     inputs, outputs = spec.ports("inlet"), spec.ports("outlet")
     if inputs:
@@ -131,12 +143,16 @@ def positions(spec: PatchSpec, top: int) -> dict[str, Box]:
             w, h = sizes[node.id]
             boxes[node.id] = Box(x, y, w, h)
             x += w + gap
-        y += max(sizes[node.id][1] for node in row) + 42
+        y += max(sizes[node.id][1] for node in row) + (30 if pd_style else 42)
     return boxes
 
 
 def port_x(box: Box, index: int, count: int) -> float:
     return round(box.x + box.width * (index + 1) / (max(1, count) + 1), 2)
+
+
+def pd_port_x(box: Box, index: int, count: int) -> float:
+    return box.x + 3 + (int((box.width - 7) * index / (count - 1)) if count > 1 else 0)
 
 
 def _simplify(points: list[Point]) -> list[Point]:
