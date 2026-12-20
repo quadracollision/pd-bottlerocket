@@ -175,21 +175,32 @@ for (const choice of panelChoices) {
   panel.addEventListener("pointerdown", () => {
     if (panel.classList.contains("floating")) panel.style.setProperty("--panel-order", ++panelOrder);
   });
-  let drag;
   handle.addEventListener("pointerdown", event => {
     if (!panel.classList.contains("floating") || event.button !== 0 ||
         !event.isPrimary || event.target.closest("button, a")) return;
     event.preventDefault();
     const bounds = panel.getBoundingClientRect();
-    drag = {x: event.clientX - bounds.left, y: event.clientY - bounds.top};
-    handle.setPointerCapture(event.pointerId);
-  });
-  handle.addEventListener("pointermove", event => {
-    if (drag && handle.hasPointerCapture(event.pointerId)) {
-      positionPanel(panel, event.clientX - drag.x, event.clientY - drag.y);
+    const x = event.clientX - bounds.left;
+    const y = event.clientY - bounds.top;
+    const events = new AbortController();
+    const options = {signal: events.signal};
+    document.body.classList.add("dragging-panel");
+    const finish = () => {
+      events.abort();
+      document.body.classList.remove("dragging-panel");
+    };
+    document.addEventListener("pointermove", next => {
+      if (next.pointerId !== event.pointerId) return;
+      if (next.buttons & 1) positionPanel(panel, next.clientX - x, next.clientY - y);
+      else finish();
+    }, options);
+    for (const type of ["pointerup", "pointercancel"]) {
+      document.addEventListener(type, next => {
+        if (next.pointerId === event.pointerId) finish();
+      }, options);
     }
+    window.addEventListener("blur", finish, options);
   });
-  handle.addEventListener("lostpointercapture", () => { drag = undefined; });
 }
 window.addEventListener("resize", () => {
   for (const panel of document.querySelectorAll(".floating:not([hidden])")) {

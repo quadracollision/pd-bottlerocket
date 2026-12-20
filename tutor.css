@@ -91,6 +91,8 @@ main { max-width: 1480px; margin: 0 auto; padding: 20px 24px 24px; }
 #reference-pane.floating { --panel-left: clamp(8px, 24vw, calc(100vw - 270px)); --panel-top: 104px; }
 .editor-pane.floating { --panel-left: clamp(8px, 18vw, calc(100vw - 270px)); width: 760px; height: 580px; padding: 0; }
 .floating [data-drag] { cursor: move; touch-action: none; user-select: none; }
+.dragging-panel { cursor: move; user-select: none; }
+.dragging-panel iframe { pointer-events: none; }
 .pane-grip { display: none; }
 .floating .pane-grip {
   display: grid;
