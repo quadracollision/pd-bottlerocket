@@ -275,8 +275,25 @@ textarea { width: 100%; resize: vertical; min-height: 56px; max-height: min(150p
     grid-template-columns: minmax(240px, 300px) minmax(0, 1fr) minmax(240px, 320px);
   }
 }
+@media (min-width: 821px) {
+  .with-editor main:has(.editor-pane:is(.floating, [hidden])) {
+    grid-template-areas: "checks";
+    grid-template-columns: minmax(0, 360px);
+  }
+  .with-editor main:has(.editor-pane:is(.floating, [hidden])):has(.lesson:not(.floating, [hidden])) {
+    grid-template-areas: "checks chat";
+    grid-template-columns: minmax(240px, 360px) minmax(0, 1fr);
+  }
+  .with-editor main:has(.editor-pane:is(.floating, [hidden])):has(.lesson:not(.floating, [hidden])):not(:has(.sidebar > :not(.floating, [hidden]))) {
+    grid-template-areas: "chat";
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 @media (max-width: 820px) {
   .topbar-content { padding-inline: 12px; }
   main { padding: 12px; }
+  .with-editor main { grid-template-areas: none; }
+  .with-editor main > :is(.sidebar, .editor-pane, .lesson) { grid-area: auto; }
+  .editor-pane { order: -1; }
   .editor-pane:not(.floating) { height: max(360px, 60dvh); }
 }
