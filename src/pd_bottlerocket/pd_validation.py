@@ -386,8 +386,12 @@ def validate_audio_output_with_runtime(
                 f"Pure Data patch produced silent audio (peak={peak:.6f}, rms={rms:.6f})"
             )
         if peak_sample >= 32767:
+            full_scale = ", ".join(
+                str(channel + 1) for channel in range(channels)
+                if max((abs(samples[i]) for i in range(channel, len(samples), channels)), default=0) >= 32767
+            )
             raise ValueError(
-                f"Pure Data patch clipped during audio validation (peak={peak:.6f})"
+                f"Pure Data patch clipped during audio validation (peak={peak:.6f}, channels {full_scale})"
             )
         result = {
             "validator": str(binary),

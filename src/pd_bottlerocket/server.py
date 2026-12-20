@@ -13,9 +13,11 @@ from .catalog import ObjectCategory, PutSection, object_catalog, put_catalog
 from .failure_log import log_tool_failures
 from .models import PatchSpec
 from .patch_checker import LessonCheck, check_saved_patch
+from .patch_retry import PatchDraft, PatchEdit, discard_draft, remember_draft, repair_draft
 from .pd_file import write_runtime_validated_pd
 from .performance import timed_phase, trace_mcp_call
 from .render import layout_patch, open_diagram, write_svg
+from .repair_feedback import preflight_port_error, repair_feedback
 from .templates import TEMPLATE_SUMMARIES, TEMPLATES, get_template
 from .verbose_comments import explain_box
 
@@ -90,7 +92,11 @@ Do not invent names. Never use [counter]; for an N-step counter, connect
 [f] -> [+ 1] -> [mod N], then connect [mod N] to inlet 1 of [f]. Use
 kind='message' for message boxes and toggle/bang/number/slider/comment for their Pd UI
 forms. Connection inlet/outlet indexes are zero-based. If validation rejects the
-call, correct the graph and retry create_pd_patch. Horizontal sliders use
+call, use the reported node IDs and spec paths to make the smallest repair
+before calling create_pd_patch again. When a failure includes a retry_id,
+call again with only retry_id and edits (each edit has a path and value).
+This reuses the draft and output settings in the same MCP process. Use a
+full spec for changes that add or remove boxes or cords. Horizontal sliders use
 kind='slider', label, minimum, maximum, and value (the initial setting).
 Use vcf~ inlet 1 for audio-rate cutoff modulation and inlet 2 for float Q.
 Set a positive Q, such as vcf~ 4, for an audible filter.
@@ -199,22 +205,48 @@ def render_pd_diagram(spec: PatchSpec, filename: str | None = None) -> dict:
 
 @mcp.tool(description=CREATE_PATCH_DESCRIPTION)
 def create_pd_patch(
-    spec: PatchSpec,
+    spec: PatchSpec | None = None,
     filename: str | None = None,
     include_svg: bool = True,
     quiet_after_ms: Annotated[int, Field(ge=50, le=4500)] | None = None,
     stop_after_ms: Annotated[int, Field(ge=50, lt=4500)] | None = None,
+    retry_id: str | None = None,
+    edits: list[PatchEdit] | None = None,
 ) -> dict:
     """Programmatically generate, load-test, and save a native Pure Data patch."""
-    default_pd = f"{_default_filename(spec.title)[:-4]}.pd"
-    pd_filename = _normalize_pd_filename(filename, default_pd)
     try:
-        options = {"quiet_after_ms": quiet_after_ms} if quiet_after_ms is not None else {}
-        if stop_after_ms is not None:
-            options["stop_after_ms"] = stop_after_ms
-        pd_path, validation = write_runtime_validated_pd(spec, pd_filename, **options)
+        if retry_id is None:
+            if spec is None or edits is not None:
+                raise ValueError("Provide spec for a new patch, or provide retry_id and edits for a small repair.")
+            default_pd = f"{_default_filename(spec.title)[:-4]}.pd"
+            pd_filename = _normalize_pd_filename(filename, default_pd)
+            draft = PatchDraft(spec, pd_filename, include_svg, quiet_after_ms, stop_after_ms)
+        else:
+            if (
+                spec is not None or not edits or filename is not None or not include_svg
+                or quiet_after_ms is not None or stop_after_ms is not None
+            ):
+                raise ValueError("A repair takes only retry_id and edits. It keeps the original output settings.")
+            draft = repair_draft(retry_id, edits)
     except ValueError as exc:
         raise ToolError(str(exc)) from exc
+
+    spec = draft.spec
+    port_error = preflight_port_error(spec)
+    try:
+        if port_error:
+            raise ValueError(port_error)
+        options = {"quiet_after_ms": draft.quiet_after_ms} if draft.quiet_after_ms is not None else {}
+        if draft.stop_after_ms is not None:
+            options["stop_after_ms"] = draft.stop_after_ms
+        pd_path, validation = write_runtime_validated_pd(spec, draft.filename, **options)
+    except ValueError as exc:
+        message = repair_feedback(spec, str(exc))
+        if port_error or message != str(exc):
+            message += f"\nRetry with retry_id={remember_draft(draft)!r} and edits containing path and value."
+        raise ToolError(message) from exc
+    if retry_id is not None:
+        discard_draft(retry_id)
     result = {
         "title": spec.title,
         "pd_path": str(pd_path),
@@ -223,7 +255,7 @@ def create_pd_patch(
         "connection_count": len(spec.connections),
         "runtime_validation": validation,
     }
-    if include_svg:
+    if draft.include_svg:
         with timed_phase("svg_render"):
             svg_path = write_svg(spec, f"{pd_path.stem}.svg")
         with timed_phase("open_preview"):

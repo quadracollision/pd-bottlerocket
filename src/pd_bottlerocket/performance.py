@@ -76,6 +76,7 @@ def _failure_kind(message: str) -> str:
     message = message.lower()
     for text, kind in (
         ("clipped", "clipping"), ("silent", "silence"), ("connection failed", "wiring"),
+        ("invalid cord", "wiring"),
         ("validation error", "arguments"), ("couldn't create", "object_creation"),
         ("timed out", "timeout"),
     ):
@@ -92,6 +93,8 @@ async def trace_mcp_call(ctx: Any, call_next: Callable[[Any], Awaitable[Any]]) -
     event: dict = {"source": "mcp", "tool": tool, "outcome": "ok"}
     if isinstance(args, dict) and isinstance(args.get("spec"), dict):
         event.update(_graph_counts(args["spec"]))
+    if isinstance(args, dict) and args.get("retry_id") and isinstance(args.get("edits"), list):
+        event["repair_edits"] = len(args["edits"])
     phases: dict[str, float] = {}
     token = _phases.set(phases)
     start = perf_counter()

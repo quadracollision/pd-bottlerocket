@@ -107,6 +107,20 @@ the server can generate. For names typed into an Object box, use
 `list_pd_vanilla_objects` with a category such as `timing`, `oscillators`, or
 `effects`. Use `index` to see the available categories.
 
+When `create_pd_patch` rejects a bad cord, it reports the node IDs and the
+field to repair. For a small change, keep the MCP session open and call
+`create_pd_patch` again with the returned `retry_id` and the edit:
+
+```json
+{
+  "retry_id": "from-the-error",
+  "edits": [{"path": "spec.connections[2].inlet", "value": 1}]
+}
+```
+
+A retry keeps the original filename and validation settings. Submit the full
+graph if you need to add or remove boxes or cords.
+
 ## Trace a Qwen session
 
 If you use Qwen Code with `--openai-logging`, the trace command can read the

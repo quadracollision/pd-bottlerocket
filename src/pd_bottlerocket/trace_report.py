@@ -144,6 +144,9 @@ def _report(events: list[dict], minutes: int) -> str:
             phase_totals.update(event.get("phases_ms", {}))
         lines.append(f"{tool}: {len(matching)} received · {sum(failures.values())} failed · "
                      f"median {median(times):.1f} ms")
+        repairs = [event["repair_edits"] for event in matching if "repair_edits" in event]
+        if repairs:
+            lines.append(f"  Small retries: {len(repairs)} calls carrying {sum(repairs)} edit(s)")
         if failures:
             lines.append("  Failures: " + ", ".join(f"{name} ×{count}" for name, count in failures.most_common()))
         if phase_totals:
