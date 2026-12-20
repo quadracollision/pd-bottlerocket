@@ -9,7 +9,7 @@ const chat = byId("lesson-chat");
 const chatToggle = byId("chat-toggle");
 const chatTitlebar = byId("chat-titlebar");
 let referenceCanvases = [];
-const state = {messages: [], checks: [], talk: false, checking: false, epoch: 0};
+const state = {messages: [], instructions: "", checks: [], talk: false, checking: false, epoch: 0};
 let editorPatch = null;
 let checkedEditorPatch = null;
 let initialPatch = "";
@@ -203,12 +203,18 @@ async function ask(text, review = false) {
   const pending = addMessage("assistant", "Qwen is thinking…");
   try {
     const reply = await api("/api/talk", {
-      ...selection(), messages: state.messages.slice(-24), checks: state.checks, review,
+      ...selection(),
+      goal: state.messages[0].content,
+      instructions: state.instructions,
+      messages: state.messages.slice(-5),
+      checks: state.checks,
+      review,
     });
     pending.textContent = reply.reply;
     state.messages.push({role: "assistant", content: reply.reply});
     const newStep = JSON.stringify(state.checks) !== JSON.stringify(reply.checks);
     state.checks = reply.checks;
+    if (newStep || !state.instructions) state.instructions = reply.reply;
     updateReference(reply.reference, newStep);
     state.epoch += 1;
     checkedEditorPatch = null;
@@ -246,6 +252,7 @@ byId("review").addEventListener("click", () => {
 });
 byId("reset").addEventListener("click", () => {
   state.messages = [];
+  state.instructions = "";
   state.checks = [];
   updateReference([]);
   state.epoch += 1;

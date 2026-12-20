@@ -79,6 +79,8 @@ resize it from the lower-right corner. Build the step in Browser Pd. The
 left panel checks the live canvas as you edit. **Ask Qwen to review** sends
 the current patch. **Reference patch** below the checks shows the boxes and
 cords for the current step. Use its canvas menu to look inside a subpatch.
+The lesson keeps the original goal, current instructions, live patch, and
+recent messages in Qwen's context as the chat grows.
 
 Use Browser Pd's **File → Open** and **File → Save** to work with `.pd` files.
 To start with a particular file, pass `--patch filename.pd` and, if needed,
@@ -87,6 +89,8 @@ To start with a particular file, pass `--patch filename.pd` and, if needed,
 The tutor uses the local oMLX endpoint at `http://127.0.0.1:8000/v1` by default. Set
 `PD_TUTOR_QWEN_URL`, `PD_TUTOR_MODEL`, or `PD_TUTOR_API_KEY` to use another
 local OpenAI-compatible setup.
+The tutor uses the output token limit in Qwen Code's user settings when set.
+Otherwise it uses the local model server's default.
 
 In Qwen Code, use the `learn_pd_patch` prompt and have Qwen call
 `check_pd_patch` on each save. Paths are relative to `PD_DIAGRAM_OUTPUT_DIR`,

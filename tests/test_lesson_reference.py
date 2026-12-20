@@ -5,7 +5,10 @@ import pytest
 
 from pd_bottlerocket.lesson_reference import lesson_reference
 from pd_bottlerocket.patch_checker import LessonCheck, check_patch_snapshot
-from pd_bottlerocket.tutor import LocalQwen, TalkRequest, TutorReply, _lesson_problem, _parse_tutor_reply
+from pd_bottlerocket.tutor import (
+    LocalQwen, TalkRequest, TutorReply, _lesson_messages, _lesson_problem, _parse_tutor_reply,
+    _qwen_code_max_tokens,
+)
 
 
 def test_reference_uses_current_step_and_shows_subpatches_separately():
@@ -171,3 +174,46 @@ def test_tutor_reports_the_token_limit_if_retry_is_also_truncated(monkeypatch):
     with pytest.raises(RuntimeError, match="response token limit"):
         tutor.teach(request)
     assert len(calls) == 2
+
+
+def test_tutor_inherits_qwen_code_limit_or_lets_the_server_choose(tmp_path, monkeypatch):
+    settings = tmp_path / "settings.json"
+    assert _qwen_code_max_tokens(settings) is None
+    settings.write_text('{"model":{"generationConfig":{"samplingParams":{"max_tokens":16384}}}}')
+    max_tokens = _qwen_code_max_tokens(settings)
+    assert max_tokens == 16384
+    request = TalkRequest(messages=[{"role": "user", "content": "check"}])
+    sent = []
+
+    def model_response(path, body):
+        sent.append(body)
+        return {"choices": [{"message": {"content": '{"reply":"Ready.","checks":[]}'}}]}
+
+    for limit in (max_tokens, None):
+        tutor = LocalQwen("http://127.0.0.1:8000/v1", "qwen-test", None, max_tokens=limit)
+        monkeypatch.setattr(tutor, "_request", model_response)
+        tutor.teach(request)
+    assert sent[0]["max_tokens"] == 16384
+    assert "max_tokens" not in sent[1]
+
+
+def test_compacted_conversation_keeps_the_goal_instructions_and_exact_checks():
+    request = TalkRequest(
+        goal="Build a 16-step acid bass with accents and slides.",
+        instructions="Wire mod 16 to the right inlet of f 0.",
+        checks=[LessonCheck(canvas=["acid"], source="mod 16", target="f 0", inlet=1)],
+        messages=[
+            {"role": "assistant" if index % 2 else "user", "content": f"Turn {index}"}
+            for index in range(23)
+        ] + [{"role": "user", "content": "Check the cord now."}],
+    )
+    evidence = {"valid": True, "checks": [{"passed": False, "detail": "Cord not found"}]}
+    prompt = _lesson_messages(request, evidence)
+    context = json.loads(prompt[1]["content"].partition(": ")[2])
+    assert context["goal"] == request.goal
+    assert context["current_instructions"] == request.instructions
+    assert context["checklist"] == [{"canvas": ["acid"], "source": "mod 16", "target": "f 0", "inlet": 1}]
+    assert context["latest_patch"] == evidence
+    assert [message["content"] for message in prompt[2:]] == [
+        "Turn 19", "Turn 20", "Turn 21", "Turn 22", "Check the cord now.",
+    ]
