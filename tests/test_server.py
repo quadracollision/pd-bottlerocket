@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from pd_diagram_mcp import server
-from pd_diagram_mcp.server import mcp
+from pd_qwen4_mcp import server
+from pd_qwen4_mcp.server import mcp
 
 
 def test_server_registers_expected_tools() -> None:

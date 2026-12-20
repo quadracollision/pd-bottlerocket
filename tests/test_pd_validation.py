@@ -6,8 +6,8 @@ import wave
 
 import pytest
 
-from pd_diagram_mcp import pd_validation
-from pd_diagram_mcp.models import PatchSpec
+from pd_qwen4_mcp import pd_validation
+from pd_qwen4_mcp.models import PatchSpec
 
 
 def test_quit_harness_preserves_original_connection_indexes() -> None:

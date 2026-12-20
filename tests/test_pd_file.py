@@ -3,11 +3,11 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from pd_diagram_mcp import pd_file
-from pd_diagram_mcp.pd_validation import find_pd_binary
-from pd_diagram_mcp.models import PatchSpec
-from pd_diagram_mcp.pd_file import render_pd, write_pd, write_runtime_validated_pd
-from pd_diagram_mcp.render import render_svg
+from pd_qwen4_mcp import pd_file
+from pd_qwen4_mcp.pd_validation import find_pd_binary
+from pd_qwen4_mcp.models import PatchSpec
+from pd_qwen4_mcp.pd_file import render_pd, write_pd, write_runtime_validated_pd
+from pd_qwen4_mcp.render import render_svg
 
 
 def test_serializes_executable_pd_patch_syntax() -> None:
