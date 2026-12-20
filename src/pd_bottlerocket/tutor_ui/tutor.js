@@ -507,21 +507,26 @@ function mountEditor() {
   editorFrame.src = "./editor/";
 }
 
+function openPairingSettings() {
+  const prefix = "#connect?";
+  if (!location.hash.startsWith(prefix)) return;
+  const pairing = new URLSearchParams(location.hash.slice(prefix.length));
+  history.replaceState(history.state, "", location.pathname + location.search);
+  const port = pairing.get("port");
+  const code = pairing.get("code");
+  if (/^\d{1,5}$/.test(port ?? "") && Number(port) > 0 && Number(port) <= 65535 &&
+      /^[A-Za-z0-9_-]{32}$/.test(code ?? "")) {
+    byId("connector-port").value = port;
+    byId("connector-code").value = code;
+    if (!settings.open) settings.showModal();
+    byId("connect").focus();
+  }
+}
+
 if (hosted) {
   byId("connection-form").hidden = false;
-  if (location.hash.startsWith("#connect?")) {
-    const pairing = new URLSearchParams(location.hash.slice("#connect?".length));
-    history.replaceState(history.state, "", location.pathname + location.search);
-    const port = pairing.get("port");
-    const code = pairing.get("code");
-    if (/^\d{1,5}$/.test(port ?? "") && Number(port) > 0 && Number(port) <= 65535 &&
-        /^[A-Za-z0-9_-]{32}$/.test(code ?? "")) {
-      byId("connector-port").value = port;
-      byId("connector-code").value = code;
-      settings.showModal();
-      byId("connect").focus();
-    }
-  }
+  window.addEventListener("hashchange", openPairingSettings);
+  openPairingSettings();
   adjustButtons();
   watchStatus("Connect an agent in Settings");
   mountEditor();

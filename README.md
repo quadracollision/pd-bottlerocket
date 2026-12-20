@@ -100,40 +100,9 @@ The local model server sets the tutor's output token limit.
 ## Web tutor
 
 Open [Bottlerocket](https://quadracollision.github.io/pd-bottlerocket/) to use
-Browser Pd. To enable lesson chat and patch checks, run a connector on your
-computer. It opens **Settings** with the port and connector code filled in.
-Click **Connect**. If you start it with `--no-browser`, open **Settings** and
-enter the port and code printed in the terminal. Settings also has **Light**
-and **Dark** appearance options. Under **Panel layout**, choose **Docked** or
-**Floating** for the chat, checker, reference patch, and editor.
-If your browser asks for local network access, allow it for Bottlerocket.
-
-From a Bottlerocket checkout, run `uv sync` once. Then choose an agent:
-
-```sh
-# Local OpenAI-compatible endpoint, such as oMLX or Ollama
-uv run pd-bottlerocket --web --endpoint http://127.0.0.1:11434/v1 --model your-model
-
-# Cloud OpenAI-compatible endpoint, using PD_TUTOR_API_KEY from your environment
-uv run pd-bottlerocket --web --allow-cloud --endpoint https://api.deepseek.com --model deepseek-flash
-
-# Use the login from your installed CLI
-uv run pd-bottlerocket --web --backend claude-code
-uv run pd-bottlerocket --web --backend codex
-```
-
-To run two connectors, give the second one a different port, such as
-`--port 8769`. Each browser tab connects to one agent.
-
-For another agent, use `--backend command --command /path/to/agent`, adding
-`--command-arg` for any arguments. The program receives `{"messages":[…]}`
-as JSON on stdin and writes the tutor's lesson JSON to stdout. Run
-`uv run pd-bottlerocket --help` for all options.
-
-The hosted page runs the editor in your browser. Your connector runs patch
-checks and sends lesson context to the agent you choose. Provider credentials
-stay on your computer. A local model can run offline with the local tutor
-launcher once you've installed its dependencies.
+the Pd editor. See [Connect an agent](connect_agent.md) to enable lesson chat
+and patch checks. Settings also controls the theme and which panels are docked
+or floating.
 
 To publish a web build, check out the pd-js `gh-pages` branch and run
 `python3 scripts/build_web.py /path/to/pd-js-pages /path/to/empty-output`.
