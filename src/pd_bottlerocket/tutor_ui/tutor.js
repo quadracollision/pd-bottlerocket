@@ -15,6 +15,8 @@ const state = {messages: [], instructions: "", checks: [], previousReview: null,
 let editorPatch = null;
 let checkedEditorPatch = null;
 let initialPatch = "";
+let manualCheck = null;
+let nextCheckId = 0;
 
 function selection() {
   return editorPatch ? {path: editorPatch.name, patch_text: editorPatch.text} : {};
@@ -22,7 +24,14 @@ function selection() {
 
 function adjustButtons() {
   byId("review").disabled = !editorPatch || state.talk;
-  byId("use-editor").disabled = !editorPatch;
+  byId("use-editor").disabled = !editorPatch || Boolean(manualCheck);
+}
+
+function finishManualCheck(message) {
+  clearTimeout(manualCheck.timeout);
+  manualCheck = null;
+  byId("editor-check-status").textContent = message;
+  adjustButtons();
 }
 
 function positionChat(left, top) {
@@ -127,6 +136,7 @@ function showResult(result) {
   }
   const ok = result.valid && passed === result.checks.length;
   watchStatus(ok ? "Browser patch checked" : "Needs attention", ok ? "good" : "bad");
+  return result.valid ? summary.textContent : "See errors in Patch check.";
 }
 
 async function checkPatch() {
@@ -138,8 +148,9 @@ async function checkPatch() {
   try {
     const result = await api("/api/check", {...selection(), checks: state.checks});
     if (epoch === state.epoch && snapshot === editorPatch) {
-      showResult(result);
+      const summary = showResult(result);
       checkedEditorPatch = snapshot;
+      if (manualCheck?.received) finishManualCheck(summary);
     }
   } catch (error) {
     if (epoch === state.epoch && snapshot === editorPatch) {
@@ -149,6 +160,7 @@ async function checkPatch() {
       byId("check-result").replaceChildren(message);
       watchStatus("Browser patch needs attention", "bad");
       checkedEditorPatch = snapshot;
+      if (manualCheck?.received) finishManualCheck("Check failed. See Patch check.");
     }
   } finally {
     state.checking = false;
@@ -277,13 +289,28 @@ window.addEventListener("message", event => {
   }
   if (data?.type !== "pd-bottlerocket:snapshot" || typeof data.name !== "string" ||
       typeof data.text !== "string" || data.text.length > 2_000_000) return;
+  if (manualCheck && data.checkId === manualCheck.id) {
+    clearTimeout(manualCheck.timeout);
+    manualCheck.received = true;
+  } else if (!manualCheck) {
+    byId("editor-check-status").textContent = "";
+  }
   editorPatch = {name: data.name, text: data.text};
   editorFrame.removeAttribute("data-loading");
   adjustButtons();
   checkPatch();
 });
 
-byId("use-editor").addEventListener("click", () => checkPatch());
+byId("use-editor").addEventListener("click", () => {
+  if (!editorPatch || manualCheck) return;
+  manualCheck = {id: ++nextCheckId, received: false};
+  manualCheck.timeout = setTimeout(() => finishManualCheck("Browser Pd didn’t send a fresh patch."), 5000);
+  byId("editor-check-status").textContent = "Checking…";
+  adjustButtons();
+  editorFrame.contentWindow.postMessage(
+    {type: "pd-bottlerocket:check-patch", id: manualCheck.id}, window.location.origin,
+  );
+});
 
 async function loadInitialPatch(path) {
   let patch = blankPatch;
