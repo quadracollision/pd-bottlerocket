@@ -15,7 +15,7 @@ import { isPdReceiverName } from './pd-message.mjs';
 import { putGroups, putItems } from './pd-put.mjs';
 import { hasPdWorkflow } from './pd-source.mjs';
 import { centerWindow, enableWindowControls, keepWindowVisible, setWindowGeometry, windowHeaderHeight } from './pd-window.mjs';
-import { PatchView } from './patch-view.mjs';
+import { PatchView } from './patch-view.mjs?v=f84eb00';
 import { projectZip, readProjectZip } from './project-zip.mjs';
 import { loadTkFont } from './tk-font.mjs';
 import { workflowErrorDetails, workflowNodeLocation, workflowStepError } from './workflow-errors.mjs';

@@ -171,6 +171,7 @@ meter { width: 100%; height: 8px; }
 .native-box button.node-button { position: absolute; inset: 0; }
 .native-box .atom-input { position: absolute; padding: 0; opacity: 0; background: #fff; touch-action: none; }
 .native-box .atom-input:focus { opacity: 1; outline: 0; }
+.native-box .number-atom:focus { background: transparent; }
 .native-box .port { opacity: 0; }
 .native-box .port:focus-visible, .native-box .port:hover, .native-box .port.armed { opacity: 1; }
 .pd-node:has(.node-button), .pd-node.atom { padding: 0; }
@@ -230,9 +231,28 @@ meter { width: 100%; height: 8px; }
 .editing .pd-node.selected { color: var(--accent); border-color: var(--accent); }
 .editing .pd-node.selected.comment { border-color: transparent; border-right-color: var(--accent); }
 .editing .port { height: 5px; padding: 0; border: 0; pointer-events: auto; }
-.editing .inlet { top: -1px; }
-.editing .outlet { bottom: -1px; }
-.editing .port.armed, .editing .port:hover { background: var(--accent); }
+.editing .port:is(.armed, :hover) { background: var(--accent); }
+.editing .port:has(.port-mark) {
+  --port-outset: 6px;
+  width: var(--port-hit-width);
+  height: calc(5px + var(--port-outset));
+  transform: translateX(calc((var(--port-width) - 100%) / 2));
+  background: transparent;
+}
+.editing .inlet:has(.port-mark) { top: calc(-1px - var(--port-outset)); }
+.editing .outlet:has(.port-mark) { bottom: calc(-1px - var(--port-outset)); }
+.editing .port-mark {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: var(--port-width);
+  height: 5px;
+  background: currentColor;
+  pointer-events: none;
+}
+.editing .inlet .port-mark { bottom: 0; }
+.editing .outlet .port-mark { top: 0; }
+.editing .port:is(.armed, :hover) .port-mark { background: var(--accent); }
 .editing .pd-node.resize-edge { cursor: ew-resize; }
 .pd-node.draft-covered > * { visibility: hidden; }
 .pd-box-draft { position: absolute; z-index: 0; pointer-events: none; }

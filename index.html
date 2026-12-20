@@ -6,7 +6,7 @@
   <meta name="tutor-token" content="__TUTOR_TOKEN__">
   <title>pd-bottlerocket</title>
   <link rel="stylesheet" href="./tutor.css?v=447a3190f085">
-  <script src="./tutor.js?v=ebd20036cdd0" defer></script>
+  <script src="./tutor.js?v=f22ffed7e456" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -14,7 +14,6 @@
       <h1>pd-bottlerocket</h1>
       <div class="chat-actions">
         <button id="settings-open" type="button" aria-haspopup="dialog">Settings</button>
-        <button id="chat-toggle" type="button" aria-controls="lesson-chat" aria-expanded="true">Lesson chat</button>
       </div>
     </div>
   </header>
@@ -51,7 +50,7 @@
     </div>
     <section id="editor-pane" class="editor-pane" aria-label="Pure Data editor" hidden>
       <div class="pane-grip" data-drag aria-hidden="true"></div>
-      <iframe id="pd-editor" title="Live Pure Data editor" data-loading></iframe>
+      <iframe id="pd-editor" title="Live Pure Data editor" data-src="./editor/?v=d450787adac1" data-loading></iframe>
       <button id="editor-resize" type="button" aria-label="Resize Pd editor with the arrow keys"
         title="Drag or use the arrow keys to resize the Pd editor"></button>
     </section>
@@ -108,6 +107,9 @@
     </label>
     <fieldset class="layout-settings">
       <legend>Panel layout</legend>
+      <label>Show lesson chat
+        <input id="chat-visibility" type="checkbox" aria-controls="lesson-chat" checked>
+      </label>
       <label>Lesson chat
         <select data-panel="lesson-chat"><option value="dock">Docked</option><option value="float" selected>Floating</option></select>
       </label>

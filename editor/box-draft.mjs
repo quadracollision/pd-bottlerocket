@@ -26,7 +26,7 @@ export class BoxDraft {
     const item = putItems.get(kind);
     this.control = Boolean(item && item.textType === undefined);
     this.columns = -1;
-    this.objectBox = object?.type === 1 || kind === 'obj';
+    this.commitOnReturn = object?.type === 1 || object?.type === 2 || kind === 'obj' || kind === 'msg';
     this.floating = !object && !connection;
     this.shell = document.createElement('div');
     this.shell.className = 'pd-box-draft';
@@ -133,7 +133,7 @@ export class BoxDraft {
       this.view.endDraft(this, true);
       return;
     }
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey || (this.objectBox && !event.shiftKey))) {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey || (this.commitOnReturn && !event.shiftKey))) {
       event.preventDefault();
       this.commit();
       return;

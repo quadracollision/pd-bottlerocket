@@ -1,5 +1,5 @@
 import { paintArrays } from './array-plot.mjs';
-import { BoxDraft } from './box-draft.mjs';
+import { BoxDraft } from './box-draft.mjs?v=f84eb00';
 import { graphAxisLabels } from './graph-axes.mjs';
 import { drawingTextOffset, scalarSize } from './scalar-scene.mjs';
 import { paintTkLine } from './tk-shapes.mjs';
@@ -34,7 +34,14 @@ function addPorts(node, count, placement, edit, select) {
     port.className = `port ${placement}`;
     port.style.left = count > 1 ? `calc((100% - var(--port-width)) * ${index / (count - 1)})` : '0';
     if (edit) {
+      // Stop each hit target halfway to its neighbors so crowded ports stay distinct.
+      const spacing = count > 1 ? `calc((100% - var(--port-width)) / ${count - 1})` : '100%';
+      port.style.setProperty('--port-hit-width', `max(1px, min(calc(var(--port-width) + 8px), ${spacing}))`);
       port.setAttribute('aria-label', `${placement} ${index + 1} of ${node.getAttribute('aria-label')}`);
+      const mark = document.createElement('span');
+      mark.className = 'port-mark';
+      mark.setAttribute('aria-hidden', 'true');
+      port.append(mark);
       if (placement === 'outlet') {
         port.addEventListener('pointerdown', (event) => {
           if (event.button === 0 && event.isPrimary) select(index, port, event);
@@ -586,22 +593,42 @@ export class PatchView {
   paintBox(surface) {
     const drawing = surface.drawing;
     if (!drawing) return;
-    const input = surface.parentElement.querySelector('.atom-input');
+    const box = surface.parentElement;
+    const input = box.querySelector('.atom-input');
     if (!input) {
       paintPdBox(surface, drawing);
       return;
     }
     const valueText = drawing.shapes.find((shape) => shape.kind === 'text' && !shape.label);
+    const focused = document.activeElement === input;
+    const numeric = input.classList.contains('number-atom');
+    const value = focused ? input.value : input.defaultValue;
+    let growth = 0;
     if (valueText) {
       const left = valueText.points[0] - drawing.x;
+      const top = valueText.points[1] - drawing.y + drawingTextOffset(valueText, true);
+      const lineHeight = valueText.lineHeight || valueText.font;
+      if (numeric) {
+        const advance = valueText.advance || box.nativeZoom * 7 || 7;
+        const columns = Math.min(48, value.length + Number(focused));
+        growth = Math.max(0, left + columns * advance + 2 - drawing.width);
+        box.style.width = `${drawing.width + growth + (box.nativeZoom || 1)}px`;
+      }
       Object.assign(input.style, {
-        left: `${left}px`, top: `${valueText.points[1] - drawing.y + drawingTextOffset(valueText, true)}px`,
-        width: `${Math.max(1, drawing.width - left - 1)}px`,
-        height: `${valueText.lineHeight || valueText.font}px`,
+        left: `${left}px`, top: `${top}px`,
+        width: `${Math.max(1, drawing.width + growth - left - 1)}px`,
+        height: `${numeric ? Math.max(1, Math.min(drawing.height - top - 1, lineHeight)) : lineHeight}px`,
       });
     }
-    const shapes = document.activeElement === input ? drawing.shapes.filter((shape) => shape !== valueText) : drawing.shapes;
-    paintPdBox(surface, { ...drawing, shapes });
+    const edge = drawing.x + drawing.width / 2;
+    const shapes = drawing.shapes.flatMap(shape => {
+      if (shape === valueText) return focused ? [] : [numeric ? { ...shape, text: value } : shape];
+      if (growth && (shape.kind === 'line' || shape.label)) {
+        return [{ ...shape, points: shape.points.map((point, i) => i % 2 === 0 && point > edge ? point + growth : point) }];
+      }
+      return [shape];
+    });
+    paintPdBox(surface, { ...drawing, width: drawing.width + growth, shapes });
   }
 
   values(values, path) {
@@ -610,8 +637,14 @@ export class PatchView {
       const node = this.valueElements.get(key);
       const input = node?.querySelector(':scope > .atom-input');
       if (input) {
-        if (input.classList.contains('number-atom')) input.defaultValue = value;
-        if (document.activeElement !== input) input.value = value;
+        const numeric = input.classList.contains('number-atom');
+        const changed = input.defaultValue !== value;
+        if (numeric && changed) input.defaultValue = value;
+        if (document.activeElement !== input) {
+          input.value = value;
+          const surface = this.boxSurfaces.get(key);
+          if (numeric && changed && surface) this.paintBox(surface);
+        }
       }
       this.controls.get(key)?.(value);
     }
@@ -752,31 +785,52 @@ export class PatchView {
     const description = numeric ? 'Number box' : atom === 'listbox' ? 'List box' : 'Symbol box';
     input.setAttribute('aria-label', `${description} ${id + 1}`);
     const surface = this.boxSurfaces.get(boxKey(path, id));
+    const repaint = () => { if (surface) this.paintBox(surface); };
+    let originalValue = '';
+    const readNumber = () => {
+      const text = input.value.trim();
+      const number = Number(text);
+      return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text) && Number.isFinite(number) ? number : undefined;
+    };
     input.addEventListener('focus', () => {
+      originalValue = input.value;
       if (numeric) input.select();
-      if (surface) this.paintBox(surface);
+      repaint();
     });
     input.addEventListener('blur', () => {
+      if (numeric && input.value !== originalValue) {
+        const value = readNumber();
+        if (value === undefined) input.value = input.defaultValue;
+        else this.actions.float(id, value, path);
+      }
+      input.setCustomValidity('');
       if (editable) input.hidden = true;
-      if (surface) this.paintBox(surface);
+      repaint();
     });
     input.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && numeric) input.value = input.defaultValue;
-      else if (event.key !== 'Enter') return;
+      const cancel = event.key === 'Escape' && numeric;
+      if (!cancel && event.key !== 'Enter') return;
       event.preventDefault();
       event.stopPropagation();
-      input.blur();
-    });
-    input.addEventListener('change', () => {
-      if (!numeric) {
-        this.actions.atom(id, input.value, path);
-        return;
-      }
-      const value = Number(input.value);
-      if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(input.value) && Number.isFinite(value)) {
+      if (cancel) input.value = originalValue = input.defaultValue;
+      else if (numeric) {
+        const value = readNumber();
+        if (value === undefined) {
+          input.setCustomValidity('Enter one number. Use Put → Message for lists or comma-separated messages.');
+          input.reportValidity();
+          return;
+        }
         this.actions.float(id, value, path);
-      } else input.value = input.defaultValue;
+        originalValue = input.value;
+      }
+      input.blur();
+      if (editable) box.focus({ preventScroll: true });
     });
+    if (numeric) input.addEventListener('input', () => {
+      input.setCustomValidity('');
+      repaint();
+    });
+    else input.addEventListener('change', () => this.actions.atom(id, input.value, path));
     if (editable) {
       input.hidden = true;
       box.title = 'Select the number box and type a value, or double-click to edit it.';
@@ -788,6 +842,7 @@ export class PatchView {
         if (firstCharacter !== undefined) {
           input.value = firstCharacter;
           input.setSelectionRange(1, 1);
+          repaint();
         }
       };
       box.addEventListener('pointerdown', (event) => {
@@ -1154,7 +1209,8 @@ export class PatchView {
     }
     if (this.wiring?.point && this.wiring.port.isConnected) {
       const plane = this.plane.getBoundingClientRect();
-      const port = this.wiring.port.getBoundingClientRect();
+      const marker = this.wiring.port.firstElementChild;
+      const port = (marker?.offsetWidth ? marker : this.wiring.port).getBoundingClientRect();
       const { x, y } = this.wiring.point;
       context.fillStyle = styles.getPropertyValue('--accent');
       paintTkLine(context, [
