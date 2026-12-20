@@ -25,7 +25,6 @@ mcp = MCPServer(
         "Create executable Pure Data Vanilla patches with create_pd_patch. That single tool call validates "
         "a typed graph, serializes it to native .pd syntax, loads it in Pure Data, renders its dac~ inputs "
         "to a temporary WAV, and only saves it if the audio is audible and unclipped. "
-        "SVG output is optional documentation, never the source of an executable patch. "
         "Use nested subpatch nodes to organize larger patches into separate canvases. "
         "Use list_pd_put_items for menu items and list_pd_vanilla_objects with a category "
         "for names typed into an Object box. Do not invent object names. "
@@ -73,8 +72,7 @@ Submit the typed graph as spec. This tool, not the language model, serializes th
 graph to .pd syntax, loads it with the installed Pure Data runtime, and writes the
 file only after syntax, wiring, semantic, and offline audio-output acceptance.
 The audio probe starts toggles/bangs, captures the signals feeding dac~ in any canvas, and
-rejects missing, silent, or clipped output. Set include_svg=true for an optional
-documentation preview; the SVG is never converted into the patch.
+rejects missing, silent, or clipped output. Set include_svg=true for an SVG preview.
 For one-shot sounds, set quiet_after_ms to also require silence after that time.
 To test a single start/stop toggle, set stop_after_ms and a later quiet_after_ms.
 The probe starts the toggle, turns it off at stop_after_ms and checks the tail.
