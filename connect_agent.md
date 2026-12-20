@@ -39,7 +39,6 @@ uv run pd-bottlerocket --web --allow-cloud --endpoint https://api.deepseek.com -
 The connector opens [Bottlerocket](https://quadracollision.github.io/pd-bottlerocket/)
 with **Settings** open and the port and connector code filled in. Click **Connect**.
 If the browser asks for permission to access your local network, allow it.
-Keep the connector running while you use the tutor.
 
 With `--no-browser`, open Bottlerocket yourself and enter the port and code
 from the terminal in **Settings**.
