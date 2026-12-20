@@ -1,23 +1,12 @@
 # pd-bottlerocket
 
-I wanted to make music offline with Qwen and learn enough Pure Data to change
-the patches myself. Ask Qwen for a patch and this server writes an editable
-`.pd` file. It loads the patch in Vanilla Pd, then
-checks the audio reaching `dac~` for silence and clipping before saving.
+bottlerocket is an MCP server for learning Pure Data by Miller Puckette (www.puredata.info). Originally developed and tested for use with Qwen4 35BA3B, but also usable with cloud models. There are a few different ways to use it. You can connect it directly to your CLI and have an agent (both local and cloud) directly write PD patches and generate PD Diagrams in SVG if you want to wire it up yourself. 
 
-Ask for an SVG too if you want a diagram to keep beside the patch while you edit.
-The diagram uses the same box positions as the patch and adds comments about
-what each part does. A numbered comment has a matching label beside its box
-in both views.
+There’s also a PD web editor with a tutor inferface (https://quadracollision.github.io/pd-bottlerocket/) that teaches you to write Pure Data patches step by step and checks your work as you go. You can also use the JS based (https://quadracollision.github.io/pd-js/) PD port to write patches without any help if you're brave or experienced.
 
-Verbose comments are off by default. To get one explanation per box, ask
-Qwen for verbose comments or set `spec.verbose_comments` to `true` in the
-MCP call. This covers nested subpatches and keeps authored notes with the
-box they describe.
+To use the tutor with your own agent, download or clone the project and follow the connection guide (https://github.com/quadracollision/pd-bottlerocket/blob/main/connect_agent.md).
 
 ## Examples
-
-Open a `.pd` file in Vanilla Pd, turn on DSP, and click **start** or **play**.
 
 | Patch | Files |
 | --- | --- |
@@ -74,10 +63,9 @@ With your local Qwen server running and a built checkout of pd-js, open the tuto
 uv run --offline pd-bottlerocket --pd-js /path/to/pd-js
 ```
 
-Ask Qwen for a lesson in **Lesson chat**. Drag the chat by its title bar and
-resize it from the lower-right corner. Build the step in Browser Pd. The
-left panel checks the live canvas as you edit. **Ask Qwen to review** sends
-the current patch. **Reference patch** below the checks shows the boxes and
+Ask Qwen for a lesson in **Lesson chat**.  The left panel checks the live canvas 
+as you edit. **Ask Qwen to review** sends the current patch. **Reference patch** 
+below the checks shows the boxes and
 cords for the current step. Use its canvas menu to look inside a subpatch.
 Click a reference box to read its original Vanilla Pd help and download the
 help patch. The tutor looks for the local pd-js build's documentation or a
@@ -97,59 +85,6 @@ The tutor uses the local oMLX endpoint at `http://127.0.0.1:8000/v1` by default.
 local OpenAI-compatible setup.
 The local model server sets the tutor's output token limit.
 
-## Web tutor
-
-Open [Bottlerocket](https://quadracollision.github.io/pd-bottlerocket/) to use
-the Pd editor. See [Connect an agent](connect_agent.md) to enable lesson chat
-and patch checks. Settings also controls the theme and which panels are docked
-or floating.
-
-To publish a web build, check out the pd-js `gh-pages` branch and run
-`python3 scripts/build_web.py /path/to/pd-js-pages /path/to/empty-output`.
-
-In Qwen Code, use the `learn_pd_patch` prompt and have Qwen call
-`check_pd_patch` on each save. Paths are relative to `PD_DIAGRAM_OUTPUT_DIR`,
-or can be absolute paths inside that directory.
-
-`list_pd_put_items` covers Pd's Put menu, including shortcuts and which items
-the server can generate. For names typed into an Object box, use
-`list_pd_vanilla_objects` with a category such as `timing`, `oscillators`, or
-`effects`. Use `index` to see the available categories.
-
-When `create_pd_patch` rejects a bad cord, it reports the node IDs and the
-field to repair. For a small change, keep the MCP session open and call
-`create_pd_patch` again with the returned `retry_id` and the edit:
-
-```json
-{
-  "retry_id": "from-the-error",
-  "edits": [{"path": "spec.connections[2].inlet", "value": 1}]
-}
-```
-
-A retry keeps the original filename and validation settings. Submit the full
-graph if you need to add or remove boxes or cords.
-
-## Trace a Qwen session
-
-If you use Qwen Code with `--openai-logging`, the trace command can read the
-reasoning Qwen returned and show its tool calls alongside MCP timings.
-The default Qwen log directory is `~/.local/share/qwen-coder/logs/openai`.
-Use `--qwen-dir` if your Qwen wrapper writes somewhere else.
-
-```sh
-uv run --offline pd-bottlerocket-trace --watch --reasoning --minutes 5
-```
-
-The reasoning appears after each reply finishes. Omit `--reasoning` for counts
-only, or use `--session` to select one Qwen Code session. MCP timings cover all
-recorded tool calls in the time window.
-
-Set `PD_BOTTLEROCKET_TRACE=1` in the MCP server's environment to record timings,
-including how long patch rendering, Pd loading, and the audio probe take.
-The log defaults to `~/.local/state/pd-bottlerocket/trace.jsonl` and does not
-copy tool arguments. To log raw reasoning from the tutor GUI, start the GUI
-with both `PD_BOTTLEROCKET_TRACE=1` and `PD_BOTTLEROCKET_LOG_REASONING=1`.
 
 ## Settings
 
