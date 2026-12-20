@@ -90,7 +90,24 @@ main { max-width: 1480px; margin: 0 auto; padding: 20px 24px 24px; }
 .lesson-reference summary { cursor: pointer; font-size: 14px; }
 .lesson-reference select { max-width: 100%; margin-top: 8px; font-size: 13px; }
 .reference-drawing { margin-top: 8px; max-height: min(440px, 55dvh); overflow: auto; }
+.reference-surface { position: relative; width: max-content; }
 .reference-drawing img { display: block; }
+.reference-box {
+  position: absolute;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: help;
+}
+.reference-box:hover:not(:disabled), .reference-box[aria-expanded="true"] {
+  border-color: var(--control-border);
+  background: #0000000a;
+}
+.reference-help { margin-top: 12px; font-size: 14px; }
+.reference-help h3 { margin: 0; font: 14px/1.5 ui-monospace, monospace; }
+.reference-help p { margin: 8px 0; overflow-wrap: anywhere; }
+.reference-help details { margin: 8px 0; }
+.reference-help a { color: inherit; }
 
 .composer { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 textarea { width: 100%; resize: vertical; min-height: 56px; max-height: min(150px, 28dvh); }

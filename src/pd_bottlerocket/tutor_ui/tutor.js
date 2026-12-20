@@ -5,12 +5,19 @@ const token = document.querySelector('meta[name="tutor-token"]').content;
 const conversation = byId("conversation");
 const originalWelcome = byId("welcome").cloneNode(true);
 const referencePanel = byId("lesson-reference");
+const referenceBoxes = byId("reference-boxes");
+const referenceHelp = byId("reference-help");
+const referenceHelpContent = byId("reference-help-content");
+const referenceHelpDownload = byId("reference-help-download");
 const chat = byId("lesson-chat");
 const chatToggle = byId("chat-toggle");
 const chatTitlebar = byId("chat-titlebar");
 const editorFrame = byId("pd-editor");
 const blankPatch = {name: "untitled.pd", text: "#N canvas 80 80 720 480 12;\n"};
 let referenceCanvases = [];
+let selectedHelpBox = null;
+let helpDownloadUrl;
+let helpRequest = 0;
 const state = {messages: [], instructions: "", checks: [], previousReview: null, talk: false, checking: false, epoch: 0};
 let editorPatch = null;
 let checkedEditorPatch = null;
@@ -165,14 +172,86 @@ function addMessage(role, text) {
   return article;
 }
 
+function closeReferenceHelp(restoreFocus = false) {
+  helpRequest += 1;
+  if (selectedHelpBox) {
+    selectedHelpBox.setAttribute("aria-expanded", "false");
+    if (restoreFocus) selectedHelpBox.focus();
+    selectedHelpBox = null;
+  }
+  referenceHelp.hidden = true;
+  referenceHelpContent.replaceChildren();
+  referenceHelpDownload.hidden = true;
+  referenceHelpDownload.removeAttribute("href");
+  if (helpDownloadUrl) {
+    URL.revokeObjectURL(helpDownloadUrl);
+    helpDownloadUrl = undefined;
+  }
+}
+
+async function showReferenceHelp(box, button) {
+  closeReferenceHelp();
+  const request = helpRequest;
+  selectedHelpBox = button;
+  button.setAttribute("aria-expanded", "true");
+  byId("reference-help-title").textContent = `[${box.label}]`;
+  referenceHelpContent.textContent = "Loading Pd help…";
+  referenceHelp.hidden = false;
+  referenceHelp.scrollIntoView({block: "nearest"});
+  try {
+    const help = await api("/api/pd-help?operator=" + encodeURIComponent(box.operator));
+    if (helpRequest !== request) return;
+    const comments = help.comments.map(text => {
+      const paragraph = document.createElement("p");
+      paragraph.textContent = text;
+      return paragraph;
+    });
+    referenceHelpContent.replaceChildren(...comments.slice(0, 5));
+    if (comments.length > 5) {
+      const more = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "More from Pd help";
+      more.append(summary, ...comments.slice(5));
+      referenceHelpContent.append(more);
+    }
+    helpDownloadUrl = URL.createObjectURL(new Blob([help.source], {type: "text/plain"}));
+    referenceHelpDownload.href = helpDownloadUrl;
+    referenceHelpDownload.download = help.filename;
+    referenceHelpDownload.hidden = false;
+  } catch (error) {
+    if (helpRequest === request) referenceHelpContent.textContent = error.message;
+  }
+}
+
+byId("reference-help-close").addEventListener("click", () => closeReferenceHelp(true));
+
 function showReferenceCanvas() {
   const canvas = referenceCanvases[Number(byId("reference-canvas").value || 0)];
+  closeReferenceHelp();
+  referenceBoxes.replaceChildren();
   if (!canvas) {
     byId("reference-image").removeAttribute("src");
     return;
   }
   byId("reference-image").alt = "Read-only reference for " + canvas.title;
   byId("reference-image").src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(canvas.svg);
+  for (const box of canvas.boxes ?? []) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "reference-box";
+    button.title = `Pd help for ${box.label}`;
+    button.setAttribute("aria-label", button.title);
+    button.setAttribute("aria-controls", "reference-help");
+    button.setAttribute("aria-expanded", "false");
+    Object.assign(button.style, {
+      left: box.x + "px", top: box.y + "px", width: box.width + "px", height: box.height + "px",
+    });
+    button.addEventListener("click", () => {
+      if (selectedHelpBox === button) closeReferenceHelp(true);
+      else showReferenceHelp(box, button);
+    });
+    referenceBoxes.append(button);
+  }
 }
 
 function updateReference(canvases, newStep = false) {

@@ -25,7 +25,20 @@
       <details id="lesson-reference" class="lesson-reference" hidden>
         <summary>Reference patch</summary>
         <select id="reference-canvas" aria-label="Reference canvas" hidden></select>
-        <div class="reference-drawing"><img id="reference-image" alt=""></div>
+        <div class="reference-drawing">
+          <div class="reference-surface">
+            <img id="reference-image" alt="">
+            <div id="reference-boxes"></div>
+          </div>
+        </div>
+        <section id="reference-help" class="reference-help" aria-labelledby="reference-help-title" hidden>
+          <div class="pane-header">
+            <h3 id="reference-help-title"></h3>
+            <button id="reference-help-close" type="button" aria-label="Close Pd help">×</button>
+          </div>
+          <div id="reference-help-content" aria-live="polite"></div>
+          <a id="reference-help-download" hidden download>Download the Pd help patch</a>
+        </section>
       </details>
     </aside>
     <section id="editor-pane" class="editor-pane" aria-labelledby="editor-title" hidden>

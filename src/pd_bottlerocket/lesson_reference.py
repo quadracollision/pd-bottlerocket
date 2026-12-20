@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from html import escape
 from math import ceil, floor
+from typing import TypedDict
 
 from .diagram_layout import patch_cords, positions
 from .models import ConnectionSpec, NodeSpec, PatchSpec
@@ -38,6 +39,25 @@ _DEFAULT_KINDS = {
     "tgl": "toggle", "bng": "bang", "hsl": "slider", "vsl": "slider",
     "floatatom": "number", "nbx": "number",
 }
+_HELP_FOR_KIND = {
+    "subpatch": "pd", "message": "message", "toggle": "tgl",
+    "bang": "bng", "number": "floatatom", "slider": "hsl",
+}
+
+
+class ReferenceBox(TypedDict):
+    label: str
+    operator: str
+    x: float
+    y: float
+    width: float
+    height: float
+
+
+class ReferencePreview(TypedDict):
+    title: str
+    svg: str
+    boxes: list[ReferenceBox]
 
 
 def _box_ports(node: NodeSpec) -> tuple[int, int]:
@@ -49,7 +69,7 @@ def _box_ports(node: NodeSpec) -> tuple[int, int]:
     return inlet_count or 0, outlet_count or 0
 
 
-def _svg(canvas: _ReferenceCanvas, title: str) -> str:
+def _preview(canvas: _ReferenceCanvas, title: str) -> ReferencePreview:
     spec = PatchSpec.model_construct(nodes=list(canvas.nodes.values()), connections=list(canvas.cords.values()))
     boxes = positions(spec, 20)
     inlet_counts = {}
@@ -75,7 +95,7 @@ def _svg(canvas: _ReferenceCanvas, title: str) -> str:
         _svg_node(node, boxes[node.id], inlet_counts[node.id], outlet_counts[node.id])
         for node in spec.nodes
     )
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="{x} {y} {width} {height}" role="img">
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="{x} {y} {width} {height}" role="img">
 <title>{escape(title)}</title>
 <style>
 .shape {{ fill: #fff; stroke: #555; stroke-width: 1; }}
@@ -87,8 +107,20 @@ polyline {{ fill: none; stroke: #777; stroke-width: 1.25; stroke-dasharray: 4 3;
 {wires}{nodes}
 </svg>"""
 
+    hotspots = []
+    for node in spec.nodes:
+        box = boxes[node.id]
+        label = f"pd {node.label}" if node.kind == "subpatch" else node.label
+        name = label.split(maxsplit=1)[0]
+        operator = name if name in _DEFAULT_KINDS else _HELP_FOR_KIND.get(node.kind, name)
+        hotspots.append(ReferenceBox(
+            label=label, operator=operator, x=box.x - x, y=box.y - y,
+            width=box.right - box.x, height=box.bottom - box.y,
+        ))
+    return {"title": title, "svg": svg, "boxes": hotspots}
 
-def lesson_reference(checks: Sequence[LessonCheck]) -> list[dict[str, str]]:
+
+def lesson_reference(checks: Sequence[LessonCheck]) -> list[ReferencePreview]:
     """Use the same positive checks for the preview and for checking live work."""
     canvases: dict[tuple[str, ...], _ReferenceCanvas] = {}
     for check in checks:
@@ -111,5 +143,5 @@ def lesson_reference(checks: Sequence[LessonCheck]) -> list[dict[str, str]]:
     previews = []
     for trail, canvas in canvases.items():
         title = " / ".join(trail) if trail else "Main canvas"
-        previews.append({"title": title, "svg": _svg(canvas, title)})
+        previews.append(_preview(canvas, title))
     return previews

@@ -79,6 +79,9 @@ resize it from the lower-right corner. Build the step in Browser Pd. The
 left panel checks the live canvas as you edit. **Ask Qwen to review** sends
 the current patch. **Reference patch** below the checks shows the boxes and
 cords for the current step. Use its canvas menu to look inside a subpatch.
+Click a reference box to read its original Vanilla Pd help and download the
+help patch. The tutor looks for the local pd-js build's documentation or a
+Vanilla Pd installation. Set `PD_TUTOR_HELP_DIR` to use a specific help folder.
 The lesson keeps the original goal, current instructions, live patch, and
 recent messages in Qwen's context as the chat grows.
 Qwen also receives whether the patch changed and which checks changed since

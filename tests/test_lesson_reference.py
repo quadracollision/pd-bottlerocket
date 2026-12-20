@@ -5,6 +5,7 @@ import pytest
 
 from pd_bottlerocket.lesson_reference import lesson_reference
 from pd_bottlerocket.patch_checker import LessonCheck, check_patch_snapshot
+from pd_bottlerocket.pd_help import read_pd_help
 from pd_bottlerocket.tutor import (
     LocalQwen, TalkRequest, TutorReply, _lesson_messages, _lesson_problem, _parse_tutor_reply,
 )
@@ -42,6 +43,38 @@ def test_reference_does_not_interpret_model_labels_as_markup():
     svg = lesson_reference([LessonCheck(source="<script>text</script>")])[0]["svg"]
     assert "<script>" not in svg
     assert ET.fromstring(svg).find(".//{*}g[@data-pd-label='<script>text</script>']") is not None
+
+
+def test_reference_help_targets_use_the_operator_and_drawn_box_bounds():
+    [preview] = lesson_reference([
+        LessonCheck(source="+ 1"),
+        LessonCheck(source="pd acid"),
+        LessonCheck(source="1", source_kind="message"),
+    ])
+    assert [(box["label"], box["operator"]) for box in preview["boxes"]] == [
+        ("+ 1", "+"), ("pd acid", "pd"), ("1", "message"),
+    ]
+    canvas = ET.fromstring(preview["svg"])
+    for box in preview["boxes"]:
+        assert 0 <= box["x"] < box["x"] + box["width"] <= int(canvas.get("width"))
+        assert 0 <= box["y"] < box["y"] + box["height"] <= int(canvas.get("height"))
+
+
+def test_local_pd_help_uses_the_vanilla_reference_for_a_shared_operator(tmp_path):
+    original = (
+        "#N canvas 0 0 450 300 12;\n"
+        "#X text 20 50 Common details \\, with punctuation.;\n"
+        "#N canvas 0 0 450 300 reference 0;\n"
+        "#X obj 20 40 -;\n#X text 55 40 - subtract two numbers.;\n"
+        "#X obj 20 60 +;\n#X text 55 60 - add two numbers.;\n"
+        "#X restore 20 80 pd reference;\n"
+    )
+    (tmp_path / "binops-help.pd").write_text(original)
+    help_patch = read_pd_help("+", [tmp_path])
+    assert help_patch["filename"] == "binops-help.pd"
+    assert help_patch["comments"] == ["- add two numbers.", "Common details, with punctuation."]
+    assert help_patch["source"] == original
+    assert read_pd_help("../binops", [tmp_path]) is None
 
 
 def test_qwen_prose_before_json_keeps_the_reference_checks():

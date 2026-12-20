@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from .lesson_reference import lesson_reference
 from .patch_checker import LessonCheck, check_patch_snapshot, saved_patch_path
+from .pd_help import help_directories, read_pd_help
 from .performance import record_tutor_reply
 from .render import output_directory
 from .server import mcp
@@ -378,6 +379,7 @@ class TutorServer(ThreadingHTTPServer):
         self.qwen = qwen
         self.patch = patch
         self.editor = editor
+        self.help_directories = help_directories(editor)
         self.last_probe: dict | None = None
         self.token = secrets.token_urlsafe(24)
         self.host = f"127.0.0.1:{self.server_port}"
@@ -447,6 +449,13 @@ class TutorHandler(BaseHTTPRequestHandler):
                 self._json(200, {"name": file.name, "text": contents.decode("utf-8-sig")})
             except (OSError, ValueError) as exc:
                 self._json(400, {"error": str(exc)})
+        elif url.path == "/api/pd-help":
+            operator = parse_qs(url.query).get("operator", [""])[0]
+            help_patch = read_pd_help(operator, self.server.help_directories)
+            if help_patch is None:
+                self._json(404, {"error": "No local Vanilla Pd help patch was found for this box."})
+            else:
+                self._json(200, help_patch)
         elif url.path == "/api/revision":
             try:
                 file = saved_patch_path(parse_qs(url.query).get("path", [""])[0])
