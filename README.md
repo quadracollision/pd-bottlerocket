@@ -8,12 +8,14 @@ To use the tutor with your own agent, download or clone the project and follow t
 
 ## Examples
 
-| Patch | Files |
-| --- | --- |
-| 5/4 FM kick with an accented downbeat | [Pd](examples/fm-kick-5-4/fm-kick-5-4.pd) · [SVG](examples/fm-kick-5-4/fm-kick-5-4.svg) |
-| Eight-step kick, snare, and hat sequencer | [Pd](examples/drum-sequencer/drum-sequencer.pd) · [SVG](examples/drum-sequencer/drum-sequencer.svg) |
-| Second eight-step drum sequencer | [Pd](examples/drumseq2/drumseq2.pd) · [SVG](examples/drumseq2/drumseq2.svg) |
-| Polyrhythm drum machine with two sections | [Pd](examples/polyrhythm-drums/polyrhythm-drums.pd) · [SVG](examples/polyrhythm-drums/polyrhythm-drums.svg) |
+| Patch | Agent | Files |
+| --- | --- | --- |
+| 5/4 FM kick with an accented downbeat | Qwen | [Pd](examples/fm-kick-5-4/fm-kick-5-4.pd) · [SVG](examples/fm-kick-5-4/fm-kick-5-4.svg) |
+| Eight-step kick, snare, and hat sequencer | Qwen | [Pd](examples/drum-sequencer/drum-sequencer.pd) · [SVG](examples/drum-sequencer/drum-sequencer.svg) |
+| Second eight-step drum sequencer | Qwen | [Pd](examples/drumseq2/drumseq2.pd) · [SVG](examples/drumseq2/drumseq2.svg) |
+| Polyrhythm drum machine with two sections | Qwen | [Pd](examples/polyrhythm-drums/polyrhythm-drums.pd) · [SVG](examples/polyrhythm-drums/polyrhythm-drums.svg) |
+| Codex example #1 | Codex | [Pd](examples/codex-example-1/codex-example-1.pd) |
+| Codex example #2 | Codex | [Pd](examples/codex-example-2/codex-example-2.pd) |
 
 ## Run it with Qwen Code
 
