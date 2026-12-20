@@ -1,0 +1,281 @@
+"""MCP tools for creating and explaining Pure Data diagrams."""
+
+from __future__ import annotations
+
+import re
+from typing import Annotated
+
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import Field
+
+from .failure_log import log_tool_failures
+from .models import PatchSpec, VANILLA_OBJECTS
+from .pd_file import write_runtime_validated_pd
+from .render import open_diagram, write_svg
+from .templates import TEMPLATE_SUMMARIES, TEMPLATES, get_template
+
+
+mcp = MCPServer(
+    "pd-qwen4-mcp",
+    version="0.9.0",
+    instructions=(
+        "Create executable Pure Data Vanilla patches with create_pd_patch. That single tool call validates "
+        "a typed graph, serializes it to native .pd syntax, loads it in Pure Data, renders its dac~ inputs "
+        "to a temporary WAV, and only saves it if the audio is audible and unclipped. "
+        "SVG output is optional documentation, never the source of an executable patch. "
+        "Select object names from list_pd_vanilla_objects; do not invent object names. "
+        "Never use the non-Vanilla [counter] object. Build counters from [f], [+ 1], and [mod N], "
+        "with [mod N] feeding the right inlet of [f]. Always distinguish object boxes, message boxes, "
+        "GUI controls, numbers, and comments. Prefer a curated template when one fits. If a render call "
+        "is rejected, correct the specification and call the tool again before replying to the user."
+    ),
+    middleware=[log_tool_failures],
+)
+
+
+VANILLA_OBJECT_CATALOG = ", ".join(sorted(VANILLA_OBJECTS))
+RENDER_TOOL_DESCRIPTION = f"""Open a Pd-style SVG with a readable patch layout and teaching comments.
+
+The SVG lays boxes out in signal-flow order and keeps patch cords clear of the
+boxes and comments. The renderer explains familiar stages automatically.
+Supply short comment nodes for patch-specific explanations and a note on an
+individual box when a beginner needs to know what its arguments or ports do.
+
+This preview tool does not write a .pd file. To make an executable patch, call
+create_pd_patch instead; it directly generates and load-tests native .pd syntax.
+
+Object boxes must begin with one of these accepted Vanilla names:
+{VANILLA_OBJECT_CATALOG}
+
+Do not invent names. Never use [counter]; for an N-step counter, connect
+[f] -> [+ 1] -> [mod N], then connect [mod N] to inlet 1 of [f]. If validation
+rejects a call, fix the specification and retry this tool before responding.
+Use kind='message' for message boxes and toggle/bang/number/slider/comment for the
+corresponding Pd UI elements. Connection inlet/outlet indexes are zero-based.
+"""
+
+CREATE_PATCH_DESCRIPTION = f"""Create a validated, executable Pure Data Vanilla .pd patch in one tool call.
+
+Submit the typed graph as spec. This tool, not the language model, serializes the
+graph to .pd syntax, loads it with the installed Pure Data runtime, and writes the
+file only after syntax, wiring, semantic, and offline audio-output acceptance.
+The audio probe starts toggles/bangs, captures the signals feeding dac~, and
+rejects missing, silent, or clipped output. Set include_svg=true for an optional
+documentation preview; the SVG is never converted into the patch.
+For one-shot sounds, set quiet_after_ms to also require silence after that time.
+To test a single start/stop toggle, set stop_after_ms and a later quiet_after_ms.
+The probe starts the toggle, turns it off at stop_after_ms and checks the tail.
+
+Object boxes must begin with one of these accepted Vanilla names:
+{VANILLA_OBJECT_CATALOG}
+
+Do not invent names. Never use [counter]; for an N-step counter, connect
+[f] -> [+ 1] -> [mod N], then connect [mod N] to inlet 1 of [f]. Use
+kind='message' for message boxes and toggle/bang/number/slider/comment for their Pd UI
+forms. Connection inlet/outlet indexes are zero-based. If validation rejects the
+call, correct the graph and retry create_pd_patch. Horizontal sliders use
+kind='slider', label, minimum, maximum, and value (the initial setting).
+Use vcf~ inlet 1 for audio-rate cutoff modulation and inlet 2 for float Q.
+Set a positive Q, such as vcf~ 4, for an audible filter.
+Multi-stage ramp messages need comma-separated segments, such as '220 0, 40 160'.
+Use vline~ when segments have a third delay argument. Frequency
+signals connect to inlet 0 of osc~ and phasor~; inlet 1 is phase reset. A metro
+must have a start/control connection on inlet 0, while tempo belongs on inlet 1.
+For attack/decay vline~ envelopes, delay the decay until the attack completes,
+for example '1 4, 0 240 4'. FM depth/index envelopes control a *~ multiplier,
+not an oscillator frequency inlet.
+"""
+
+
+def _default_filename(title: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    return f"{slug or 'pd-patch'}.svg"
+
+
+def _normalize_svg_filename(filename: str | None, default: str) -> str:
+    """Accept a safe filename stem and append .svg for model convenience."""
+    if filename is None:
+        return default
+    if "/" in filename or "\\" in filename or filename in {".", ".."}:
+        raise ValueError("filename must not contain a path")
+    return filename if filename.endswith(".svg") else f"{filename}.svg"
+
+
+def _normalize_pd_filename(filename: str | None, default: str) -> str:
+    """Accept a safe filename stem and append .pd for model convenience."""
+    if filename is None:
+        return default
+    if "/" in filename or "\\" in filename or filename in {".", ".."}:
+        raise ValueError("filename must not contain a path")
+    return filename if filename.endswith(".pd") else f"{filename}.pd"
+
+
+def _result(path, spec: PatchSpec) -> dict:
+    return {
+        "title": spec.title,
+        "path": str(path),
+        "file_uri": path.as_uri(),
+        "node_count": len(spec.nodes),
+        "connection_count": len(spec.connections),
+        "opened": open_diagram(path),
+        "legend": {
+            "blue": "Pd object box (create with Command-1 on macOS)",
+            "orange": "message box (create with Command-2 on macOS)",
+            "purple": "GUI control from the Put menu",
+            "green": "number box (create with Command-3 on macOS)",
+            "thick_blue_cable": "audio-rate signal connection",
+            "thin_dark_cable": "control/message connection",
+        },
+    }
+
+
+@mcp.tool()
+def list_pd_templates() -> dict[str, str]:
+    """List the curated Pure Data lesson diagrams available to render."""
+    return TEMPLATE_SUMMARIES
+
+
+@mcp.tool()
+def list_pd_vanilla_objects() -> dict:
+    """List every object name accepted by render_pd_diagram plus common construction recipes."""
+    return {
+        "objects": sorted(VANILLA_OBJECTS),
+        "recipes": {
+            "n_step_counter": ["f", "+ 1", "mod N"],
+            "kick_voice": ["vline~", "osc~", "*~", "dac~"],
+            "frequency_modulation": ["osc~", "*~", "+~", "osc~"],
+        },
+        "rule": "Use only listed names for kind='object'; use message/toggle/bang/number/slider/comment for other Pd boxes.",
+        "slider": {"kind": "slider", "label": "Pitch Hz", "minimum": 30, "maximum": 400, "value": 100},
+    }
+
+
+@mcp.tool()
+def render_pd_template(template_name: str, filename: str | None = None) -> dict:
+    """Render and open an SVG documentation preview of a curated patch."""
+    spec = PatchSpec.model_validate(get_template(template_name))
+    svg_filename = _normalize_svg_filename(filename, f"{template_name}.svg")
+    path = write_svg(spec, svg_filename)
+    return _result(path, spec)
+
+
+@mcp.tool(description=RENDER_TOOL_DESCRIPTION)
+def render_pd_diagram(spec: PatchSpec, filename: str | None = None) -> dict:
+    """Validate a Pure Data Vanilla patch and write an SVG documentation preview.
+
+    Never use [counter], which is not a Vanilla object. For an N-step counter,
+    connect [f] -> [+ 1] -> [mod N], then connect [mod N] to inlet 1 of [f].
+    If validation rejects a call, fix the specification and retry this tool
+    before responding to the user.
+
+    Use kind='object' only for boxes created with Command-1. Use kind='message'
+    for message boxes, and toggle/bang/number/comment for their real Pd UI forms.
+    Connections name source/target node ids and zero-based outlet/inlet numbers.
+    """
+    svg_filename = _normalize_svg_filename(filename, _default_filename(spec.title))
+    path = write_svg(spec, svg_filename)
+    return _result(path, spec)
+
+
+@mcp.tool(description=CREATE_PATCH_DESCRIPTION)
+def create_pd_patch(
+    spec: PatchSpec,
+    filename: str | None = None,
+    include_svg: bool = True,
+    quiet_after_ms: Annotated[int, Field(ge=50, le=4500)] | None = None,
+    stop_after_ms: Annotated[int, Field(ge=50, lt=4500)] | None = None,
+) -> dict:
+    """Programmatically generate, load-test, and save a native Pure Data patch."""
+    default_pd = f"{_default_filename(spec.title)[:-4]}.pd"
+    pd_filename = _normalize_pd_filename(filename, default_pd)
+    try:
+        options = {"quiet_after_ms": quiet_after_ms} if quiet_after_ms is not None else {}
+        if stop_after_ms is not None:
+            options["stop_after_ms"] = stop_after_ms
+        pd_path, validation = write_runtime_validated_pd(spec, pd_filename, **options)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    result = {
+        "title": spec.title,
+        "pd_path": str(pd_path),
+        "pd_file_uri": pd_path.as_uri(),
+        "node_count": len(spec.nodes),
+        "connection_count": len(spec.connections),
+        "runtime_validation": validation,
+    }
+    if include_svg:
+        svg_path = write_svg(spec, f"{pd_path.stem}.svg")
+        result.update(
+            {
+                "svg_path": str(svg_path),
+                "svg_file_uri": svg_path.as_uri(),
+                "opened": open_diagram(svg_path),
+            }
+        )
+    return result
+
+
+@mcp.tool()
+def explain_pd_diagram(spec: PatchSpec) -> str:
+    """Explain exactly what to create and how to wire a Pure Data patch."""
+    create_groups: dict[str, list[str]] = {}
+    for node in spec.nodes:
+        create_groups.setdefault(node.kind, []).append(node.label)
+    shortcuts = {
+        "object": "Command-1 / Put → Object",
+        "message": "Command-2 / Put → Message",
+        "number": "Command-3 / Put → Number",
+        "slider": "Put → Hslider",
+        "toggle": "Put → Toggle",
+        "bang": "Put → Bang",
+        "comment": "Command-5 / Put → Comment",
+    }
+    lines = [f"# {spec.title}", "", "Create these elements:"]
+    for kind, labels in create_groups.items():
+        rendered = ", ".join(f"`{label}`" for label in labels)
+        lines.append(f"- {kind.title()} ({shortcuts[kind]}): {rendered}")
+    lines.extend(["", "Connect them:"])
+    by_id = {node.id: node for node in spec.nodes}
+    for edge in spec.connections:
+        source = by_id[edge.source].label
+        target = by_id[edge.target].label
+        lines.append(
+            f"- `{source}` outlet {edge.outlet + 1} → `{target}` inlet {edge.inlet + 1}"
+        )
+    return "\n".join(lines)
+
+
+@mcp.resource("pd-diagrams://element-guide")
+def element_guide() -> str:
+    """The visual vocabulary used by the diagram renderer."""
+    return """# Pure Data element guide
+
+- **Object**: rectangular blue box; create with Command-1 on macOS.
+- **Message**: orange box with a folded corner; create with Command-2.
+- **Toggle/Bang**: purple GUI control; create from the Put menu.
+- **Number**: green five-sided number box; create with Command-3.
+- **Comment**: unboxed explanatory text; create with Command-5.
+- **Thin dark cable**: control messages.
+- **Thick blue cable**: audio-rate signals, normally involving names ending in `~`.
+"""
+
+
+@mcp.prompt()
+def teach_pd_patch(goal: str = "make a first beat") -> str:
+    """Prompt an MCP host to teach Pd with an accurate diagram first."""
+    return (
+        f"Teach a complete beginner to {goal} in Pure Data Vanilla. "
+        "First choose or construct the smallest useful patch and call create_pd_patch. "
+        "Then call explain_pd_diagram. Explicitly name which elements "
+        "are objects, messages, GUI controls, and numbers. Introduce no more than one new idea at a time."
+    )
+
+
+def main() -> None:
+    mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()
+
