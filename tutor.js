@@ -13,6 +13,7 @@ const referenceHelpContent = byId("reference-help-content");
 const referenceHelpDownload = byId("reference-help-download");
 const chat = byId("lesson-chat");
 const chatToggle = byId("chat-toggle");
+const editorPane = byId("editor-pane");
 const editorFrame = byId("pd-editor");
 const blankPatch = {name: "untitled.pd", text: "#N canvas 80 80 720 480 12;\n"};
 let referenceCanvases = [];
@@ -120,6 +121,49 @@ function positionPanel(panel, left, top) {
   panel.style.setProperty("--panel-top", Math.min(Math.max(8, top), maxTop) + "px");
 }
 
+function trackPanelGesture(event, className, update) {
+  event.preventDefault();
+  const events = new AbortController();
+  const options = {signal: events.signal};
+  document.body.classList.add(className);
+  const finish = () => {
+    events.abort();
+    document.body.classList.remove(className);
+  };
+  document.addEventListener("pointermove", next => {
+    if (next.pointerId !== event.pointerId) return;
+    if (next.buttons & 1) update(next.clientX - event.clientX, next.clientY - event.clientY);
+    else finish();
+  }, options);
+  for (const type of ["pointerup", "pointercancel"]) {
+    document.addEventListener(type, next => {
+      if (next.pointerId === event.pointerId) finish();
+    }, options);
+  }
+  window.addEventListener("blur", finish, options);
+}
+
+function resizeEditor(width, height) {
+  editorPane.style.width = `${Math.max(0, width)}px`;
+  editorPane.style.height = `${Math.max(0, height)}px`;
+}
+
+const editorResize = byId("editor-resize");
+editorResize?.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || !event.isPrimary) return;
+  const {width, height} = editorPane.getBoundingClientRect();
+  trackPanelGesture(event, "resizing-editor", (dx, dy) => resizeEditor(width + dx, height + dy));
+});
+editorResize?.addEventListener("keydown", event => {
+  const directions = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
+  const offset = directions[event.key];
+  if (!offset || event.altKey || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  const step = event.shiftKey ? 48 : 12;
+  const {width, height} = editorPane.getBoundingClientRect();
+  resizeEditor(width + offset[0] * step, height + offset[1] * step);
+});
+
 function showChat(visible, focus = true) {
   chat.hidden = !visible;
   chatToggle.setAttribute("aria-expanded", String(visible));
@@ -178,28 +222,8 @@ for (const choice of panelChoices) {
   handle.addEventListener("pointerdown", event => {
     if (!panel.classList.contains("floating") || event.button !== 0 ||
         !event.isPrimary || event.target.closest("button, a")) return;
-    event.preventDefault();
     const bounds = panel.getBoundingClientRect();
-    const x = event.clientX - bounds.left;
-    const y = event.clientY - bounds.top;
-    const events = new AbortController();
-    const options = {signal: events.signal};
-    document.body.classList.add("dragging-panel");
-    const finish = () => {
-      events.abort();
-      document.body.classList.remove("dragging-panel");
-    };
-    document.addEventListener("pointermove", next => {
-      if (next.pointerId !== event.pointerId) return;
-      if (next.buttons & 1) positionPanel(panel, next.clientX - x, next.clientY - y);
-      else finish();
-    }, options);
-    for (const type of ["pointerup", "pointercancel"]) {
-      document.addEventListener(type, next => {
-        if (next.pointerId === event.pointerId) finish();
-      }, options);
-    }
-    window.addEventListener("blur", finish, options);
+    trackPanelGesture(event, "dragging-panel", (dx, dy) => positionPanel(panel, bounds.left + dx, bounds.top + dy));
   });
 }
 window.addEventListener("resize", () => {
@@ -514,7 +538,7 @@ async function loadInitialPatch(path) {
 
 function mountEditor() {
   document.body.classList.add("with-editor");
-  byId("editor-pane").hidden = false;
+  editorPane.hidden = false;
   editorFrame.src = "./editor/";
 }
 
