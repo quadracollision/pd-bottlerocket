@@ -4,7 +4,6 @@ const byId = id => document.getElementById(id);
 const token = document.querySelector('meta[name="tutor-token"]').content;
 const hosted = token === "__TUTOR_TOKEN__";
 const conversation = byId("conversation");
-const originalWelcome = byId("welcome").cloneNode(true);
 const referencePanel = byId("lesson-reference");
 const referencePane = byId("reference-pane");
 const referenceBoxes = byId("reference-boxes");
@@ -434,7 +433,6 @@ async function ask(text, review = false) {
   state.talk = true;
   byId("send").disabled = true;
   byId("review").disabled = true;
-  byId("reset").disabled = true;
   prompt.value = "";
   addMessage("user", text);
   state.messages.push({role: "user", content: text});
@@ -467,7 +465,6 @@ async function ask(text, review = false) {
   } finally {
     state.talk = false;
     adjustButtons();
-    byId("reset").disabled = false;
     if (!chat.hidden) {
       conversation.scrollTop += pending.getBoundingClientRect().top - conversation.getBoundingClientRect().top;
     }
@@ -488,19 +485,6 @@ byId("prompt").addEventListener("keydown", event => {
 byId("review").addEventListener("click", () => {
   showChat(true);
   ask("Check my current patch for this step. Tell me what to fix, or give me the next step if it passes.", true);
-});
-byId("reset").addEventListener("click", () => {
-  state.messages = [];
-  state.instructions = "";
-  state.checks = [];
-  state.previousReview = null;
-  updateReference([]);
-  state.epoch += 1;
-  checkedEditorPatch = null;
-  conversation.replaceChildren(originalWelcome.cloneNode(true));
-  byId("prompt").value = "";
-  checkPatch();
-  byId("prompt").focus();
 });
 
 window.addEventListener("message", event => {
