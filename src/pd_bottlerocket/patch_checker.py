@@ -7,6 +7,7 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import re
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -32,12 +33,17 @@ class Canvas:
     cords: list[tuple[int, int, int, int, int]] = field(default_factory=list)
 
 
+LessonBoxKind = Literal["object", "message", "number", "bang", "toggle", "slider", "subpatch"]
+
+
 class LessonCheck(BaseModel):
     """An object or cord to look for in one saved canvas."""
 
     canvas: list[str] = Field(default_factory=list, description="Nested subpatch names, outermost first")
     source: str = Field(min_length=1, description="Exact box text without square brackets")
     target: str | None = Field(default=None, description="Exact destination box text for a cord check")
+    source_kind: LessonBoxKind | None = None
+    target_kind: LessonBoxKind | None = None
     outlet: int = Field(default=0, ge=0)
     inlet: int = Field(default=0, ge=0)
     absent: bool = Field(default=False, description="Require this box or cord to be absent")
@@ -139,6 +145,10 @@ def _ports(box: Box) -> tuple[int | None, int | None]:
         return 1, len(args) or 2
     if name in {"select", "sel"}:
         return (2 if len(args) <= 1 else 1), (len(args) or 1) + 1
+    if name == "unpack" and args:
+        return 1, len(args)
+    if name == "pack" and args:
+        return len(args), 1
     return PORT_COUNTS.get(name, (None, None))
 
 
@@ -176,12 +186,12 @@ def _check_step(check: LessonCheck, matches: list[Canvas]) -> dict:
         reason = "Canvas not found" if not matches else "More than one canvas has this name"
         return {"label": label, "passed": False, "detail": reason}
     canvas = matches[0]
-    sources = {i for i, box in enumerate(canvas.boxes) if _matches_box(box, check.source)}
+    sources = {i for i, box in enumerate(canvas.boxes) if _matches_box(box, check.source, check.source_kind)}
     if check.target is None:
         passed = bool(sources)
         detail = "Box found" if passed else "Box not found"
     else:
-        targets = {i for i, box in enumerate(canvas.boxes) if _matches_box(box, check.target)}
+        targets = {i for i, box in enumerate(canvas.boxes) if _matches_box(box, check.target, check.target_kind)}
         actual_ports = sorted({
             (outlet, inlet)
             for source, outlet, target, inlet, _ in canvas.cords
@@ -200,9 +210,16 @@ def _check_step(check: LessonCheck, matches: list[Canvas]) -> dict:
     return {"label": label, "passed": passed, "detail": detail}
 
 
-def _matches_box(box: Box, label: str) -> bool:
+def _matches_box(box: Box, label: str, kind: LessonBoxKind | None = None) -> bool:
     if box.kind == "text":
         return False
+    if kind:
+        name = box.label.split(" ", 1)[0] if box.kind == "obj" else ""
+        actual = {"tgl": "toggle", "bng": "bang", "hsl": "slider", "vsl": "slider", "nbx": "number"}.get(name)
+        actual = actual or {"obj": "object", "msg": "message", "floatatom": "number",
+                            "subpatch": "subpatch"}.get(box.kind)
+        if kind != actual:
+            return False
     if box.label == label:
         return True
     if box.kind in {"floatatom", "symbolatom", "listbox"}:

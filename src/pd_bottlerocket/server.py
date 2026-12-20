@@ -31,8 +31,9 @@ mcp = MCPServer(
         "to a temporary WAV, and only saves it if the audio is audible and unclipped. "
         "Use nested subpatch nodes to organize larger patches into separate canvases. "
         "Enable spec.verbose_comments only when the user asks for verbose comments. "
-        "Use list_pd_put_items for menu items and list_pd_vanilla_objects with a category "
-        "for names typed into an Object box. Do not invent object names. "
+        "Use the built-in list_pd_put_items catalog for menu items. Call "
+        "list_pd_vanilla_objects with a category for names typed into an Object box. "
+        "Do not invent object names. "
         "Never use the non-Vanilla [counter] object. Build counters from [f], [+ 1], and [mod N], "
         "with [mod N] feeding the right inlet of [f]. Always distinguish object boxes, message boxes, "
         "GUI controls, numbers, and comments. Prefer a curated template when one fits. If a render call "
@@ -168,7 +169,10 @@ def list_pd_put_items(section: PutSection | None = None) -> dict:
 
 @mcp.tool()
 def list_pd_vanilla_objects(category: ObjectCategory = "all") -> dict:
-    """Look up supported Object box names. Prefer one category or use index to browse groups."""
+    """List Object box names from this server's built-in Vanilla Pd catalog.
+
+    Use a category for a short list or index for available groups.
+    """
     catalog = object_catalog(category)
     if category == "all":
         catalog["subpatch"] = SUBPATCH_GUIDANCE

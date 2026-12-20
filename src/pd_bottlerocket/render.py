@@ -94,7 +94,7 @@ def _svg_node(
     lines = label_lines(node)
     for index, line in enumerate(lines):
         parts.append(f'<text x="{text_x}" y="{y+19+17*index}" class="box-label">{escape(line)}</text>')
-    if node.kind == "slider":
+    if node.kind == "slider" and node.value is not None:
         left, end = x + 12, right - 12
         track_y = bottom - 23
         fraction = (node.value - node.minimum) / (node.maximum - node.minimum)

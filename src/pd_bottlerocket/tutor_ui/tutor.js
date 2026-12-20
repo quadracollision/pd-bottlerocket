@@ -4,6 +4,8 @@ const byId = id => document.getElementById(id);
 const token = document.querySelector('meta[name="tutor-token"]').content;
 const conversation = byId("conversation");
 const originalWelcome = byId("welcome").cloneNode(true);
+const referencePanel = byId("lesson-reference");
+let referenceCanvases = [];
 const state = {messages: [], checks: [], path: "", revision: "", talk: false, checking: false, epoch: 0};
 let editorPatch = null;
 let checkedEditorPatch = null;
@@ -139,6 +141,32 @@ function addMessage(role, text) {
   return article;
 }
 
+function showReferenceCanvas() {
+  const canvas = referenceCanvases[Number(byId("reference-canvas").value || 0)];
+  if (!canvas) {
+    byId("reference-image").removeAttribute("src");
+    return;
+  }
+  byId("reference-image").alt = "Read-only reference for " + canvas.title;
+  byId("reference-image").src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(canvas.svg);
+}
+
+function updateReference(canvases) {
+  const select = byId("reference-canvas");
+  const previous = referenceCanvases[Number(select.value || 0)]?.title;
+  referenceCanvases = canvases || [];
+  referencePanel.hidden = !referenceCanvases.length;
+  select.hidden = referenceCanvases.length < 2;
+  select.replaceChildren(...referenceCanvases.map((canvas, index) => new Option(canvas.title, index)));
+  const retained = referenceCanvases.findIndex(canvas => canvas.title === previous);
+  if (retained >= 0) select.value = retained;
+  if (referenceCanvases.length) conversation.append(referencePanel);
+  else referencePanel.open = false;
+  showReferenceCanvas();
+}
+
+byId("reference-canvas").addEventListener("change", showReferenceCanvas);
+
 async function ask(text) {
   if (!text || state.talk) return;
   const prompt = byId("prompt");
@@ -157,6 +185,7 @@ async function ask(text) {
     pending.textContent = reply.reply;
     state.messages.push({role: "assistant", content: reply.reply});
     state.checks = reply.checks;
+    updateReference(reply.reference);
     state.revision = "";
     checkedEditorPatch = null;
     if (selection().path) await checkPatch();
@@ -200,6 +229,7 @@ byId("review").addEventListener("click", () => ask("Check my current patch for t
 byId("reset").addEventListener("click", () => {
   state.messages = [];
   state.checks = [];
+  updateReference([]);
   state.epoch += 1;
   state.revision = "";
   checkedEditorPatch = null;

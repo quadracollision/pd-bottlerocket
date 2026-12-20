@@ -81,6 +81,10 @@ Use **Run in Pd** to try loading your patch and **Check audio** when you have
 an output. Those two buttons run the patch in a separate Pd process. Automatic
 checks only read the file.
 
+Open **Reference patch** under a lesson reply to see the boxes and cords for
+that step. For a step inside a subpatch, choose its canvas in the reference.
+The preview stays separate from the patch you build.
+
 Use `--workspace /path/to/patches` for a different save directory. The tutor uses
 the local oMLX endpoint at `http://127.0.0.1:8000/v1` by default. Set
 `PD_TUTOR_QWEN_URL`, `PD_TUTOR_MODEL`, or `PD_TUTOR_API_KEY` to use another

@@ -17,6 +17,11 @@
       <div class="pane-header"><h2 id="lesson-title">Lesson</h2><button class="text-button" id="reset" type="button">New lesson</button></div>
       <div id="conversation" class="conversation" aria-live="polite">
         <p id="welcome">Ask Qwen for a step, then build it in Pd.</p>
+        <details id="lesson-reference" class="lesson-reference" hidden>
+          <summary>Reference patch</summary>
+          <select id="reference-canvas" aria-label="Reference canvas" hidden></select>
+          <div class="reference-drawing"><img id="reference-image" alt=""></div>
+        </details>
       </div>
       <form id="prompt-form" class="composer">
         <label class="visually-hidden" for="prompt">Ask Qwen about this patch</label>

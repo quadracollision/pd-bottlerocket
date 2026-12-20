@@ -9,8 +9,8 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; color: var(--text); background: #fff; }
-button, textarea, input { font: inherit; }
-button, textarea, input {
+button, textarea, input, select { font: inherit; }
+button, textarea, input, select {
   padding: 6px 9px;
   border: 1px solid var(--control-border);
   border-radius: 0;
@@ -20,7 +20,7 @@ button, textarea, input {
 button { cursor: pointer; font-size: 13px; }
 button:hover:not(:disabled) { background: #f2f2f2; }
 button:disabled { opacity: .5; cursor: default; }
-button:focus-visible, textarea:focus-visible, input:focus-visible {
+button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible {
   outline: 2px solid #222;
   outline-offset: 2px;
 }
@@ -62,6 +62,11 @@ main {
 .message.user::before { content: "You"; }
 .message.assistant::before { content: "Qwen"; }
 .message.error::before { content: "Qwen error"; }
+.lesson-reference { border-top: 1px solid var(--rule); padding: 8px 0 12px; }
+.lesson-reference summary { cursor: pointer; font-size: 14px; }
+.lesson-reference select { max-width: 100%; margin-top: 8px; font-size: 13px; }
+.reference-drawing { margin-top: 8px; overflow: auto; }
+.reference-drawing img { display: block; }
 
 .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 textarea { width: 100%; resize: vertical; min-height: 56px; max-height: 150px; }

@@ -1,0 +1,115 @@
+"""Draw a read-only ghost of the boxes and cords in Qwen's current step."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from html import escape
+from math import ceil, floor
+
+from .diagram_layout import patch_cords, positions
+from .models import ConnectionSpec, NodeSpec, PatchSpec
+from .patch_checker import Box, LessonBoxKind, LessonCheck, _ports
+from .render import _svg_node
+
+
+@dataclass
+class _ReferenceCanvas:
+    nodes: dict[tuple[str, str], NodeSpec] = field(default_factory=dict)
+    cords: dict[tuple[str, int, str, int], ConnectionSpec] = field(default_factory=dict)
+
+    def add(self, label: str, kind: LessonBoxKind | None = None) -> NodeSpec:
+        label = label.strip()
+        if kind is None:
+            kind = _DEFAULT_KINDS.get(label, "subpatch" if label.startswith("pd ") else "object")
+        if kind == "subpatch":
+            label = label.removeprefix("pd ")
+        key = (kind, label)
+        if key not in self.nodes:
+            # A lesson may show part of a patch, including an unconnected metro
+            # or an empty subpatch. These nodes are used for drawing only.
+            self.nodes[key] = NodeSpec.model_construct(
+                id=f"box{len(self.nodes)}", kind=kind, label=label,
+            )
+        return self.nodes[key]
+
+
+_DEFAULT_KINDS = {
+    "tgl": "toggle", "bng": "bang", "hsl": "slider", "vsl": "slider",
+    "floatatom": "number", "nbx": "number",
+}
+
+
+def _box_ports(node: NodeSpec) -> tuple[int, int]:
+    if node.kind == "subpatch":
+        return 0, 0
+    if node.kind != "object":
+        return 1, 1
+    inlet_count, outlet_count = _ports(Box("obj", node.label, 0))
+    return inlet_count or 0, outlet_count or 0
+
+
+def _svg(canvas: _ReferenceCanvas, title: str) -> str:
+    spec = PatchSpec.model_construct(nodes=list(canvas.nodes.values()), connections=list(canvas.cords.values()))
+    boxes = positions(spec, 20)
+    inlet_counts = {}
+    outlet_counts = {}
+    for node in spec.nodes:
+        inlet_counts[node.id], outlet_counts[node.id] = _box_ports(node)
+    for edge in spec.connections:
+        inlet_counts[edge.target] = max(inlet_counts[edge.target], edge.inlet + 1)
+        outlet_counts[edge.source] = max(outlet_counts[edge.source], edge.outlet + 1)
+    routes = patch_cords(spec, boxes, inlet_counts, outlet_counts)
+    xs = [value for box in boxes.values() for value in (box.x, box.right)]
+    ys = [value for box in boxes.values() for value in (box.y, box.bottom)]
+    for route in routes:
+        xs.extend(x for x, _ in route)
+        ys.extend(y for _, y in route)
+    x, y = floor(min(xs)) - 10, floor(min(ys)) - 10
+    width, height = ceil(max(xs)) - x + 10, ceil(max(ys)) - y + 10
+    wires = "".join(
+        '<polyline points="' + " ".join(f"{px:g},{py:g}" for px, py in route) + '"/>'
+        for route in routes
+    )
+    nodes = "".join(
+        _svg_node(node, boxes[node.id], inlet_counts[node.id], outlet_counts[node.id])
+        for node in spec.nodes
+    )
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="{x} {y} {width} {height}" role="img">
+<title>{escape(title)}</title>
+<style>
+.shape {{ fill: #fff; stroke: #555; stroke-width: 1; }}
+.port {{ fill: #555; }}
+.gui-icon, .gui-ink {{ fill: none; stroke: #555; }}
+text {{ fill: #222; font: 14px monospace; }}
+polyline {{ fill: none; stroke: #777; stroke-width: 1.25; stroke-dasharray: 4 3; }}
+</style>
+{wires}{nodes}
+</svg>"""
+
+
+def lesson_reference(checks: Sequence[LessonCheck]) -> list[dict[str, str]]:
+    """Use the same positive checks for the preview and for checking live work."""
+    canvases: dict[tuple[str, ...], _ReferenceCanvas] = {}
+    for check in checks:
+        if check.absent or not check.source.strip():
+            continue
+        trail = tuple(part for part in check.canvas if part.strip())
+        for index, name in enumerate(trail):
+            canvases.setdefault(trail[:index], _ReferenceCanvas()).add(name, "subpatch")
+        canvas = canvases.setdefault(trail, _ReferenceCanvas())
+        source = canvas.add(check.source, check.source_kind)
+        if check.target and check.target.strip():
+            target = canvas.add(check.target, check.target_kind)
+            # Match the renderer's supported patch-port range. The checker
+            # can still check native Pd cords beyond this preview range.
+            if max(check.outlet, check.inlet) <= 15:
+                key = (source.id, check.outlet, target.id, check.inlet)
+                canvas.cords[key] = ConnectionSpec(
+                    source=source.id, target=target.id, outlet=check.outlet, inlet=check.inlet,
+                )
+    previews = []
+    for trail, canvas in canvases.items():
+        title = " / ".join(trail) if trail else "Main canvas"
+        previews.append({"title": title, "svg": _svg(canvas, title)})
+    return previews
