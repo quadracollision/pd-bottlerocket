@@ -24,7 +24,7 @@ let checkedEditorPatch = null;
 let initialPatch = "";
 
 function selection() {
-  return editorPatch ? {path: editorPatch.name, patch_text: editorPatch.text} : {};
+  return editorPatch ? {path: editorPatch.name, patch_text: editorPatch.text, unresolved: editorPatch.unresolved} : {};
 }
 
 function adjustButtons() {
@@ -355,7 +355,8 @@ window.addEventListener("message", event => {
   }
   if (data?.type !== "pd-bottlerocket:snapshot" || typeof data.name !== "string" ||
       typeof data.text !== "string" || data.text.length > 2_000_000) return;
-  editorPatch = {name: data.name, text: data.text};
+  const unresolved = Array.isArray(data.unresolved) ? data.unresolved : undefined;
+  editorPatch = {name: data.name, text: data.text, unresolved};
   editorFrame.removeAttribute("data-loading");
   adjustButtons();
   checkPatch();

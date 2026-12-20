@@ -36,6 +36,11 @@ VANILLA_OBJECTS = frozenset(
     """.split()
 )
 
+VANILLA_REPLACEMENTS = {
+    "counter": "Build the counter with [f], [+ 1], and [mod N].",
+    "cycle~": "Use [osc~] for a sine oscillator.",
+}
+
 NUMERIC_ATOM = re.compile(r"(?:[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?|\$\d+)")
 NUMERIC_ARGUMENT_OBJECTS = frozenset(
     {
@@ -79,8 +84,8 @@ def validate_pd_object_label(label: str) -> None:
     if name == "hsl":
         raise ValueError("Use kind='slider' with minimum, maximum, and value for a horizontal slider")
     if name not in VANILLA_OBJECTS:
-        hint = " Use [f] → [+ 1] → [mod N] for a Vanilla counter." if name == "counter" else ""
-        raise ValueError(f"Unsupported Pure Data Vanilla object: {name!r}.{hint}")
+        hint = VANILLA_REPLACEMENTS.get(name.rsplit("/", 1)[-1], "")
+        raise ValueError(f"Unsupported Pure Data Vanilla object: {name!r}. {hint}".rstrip())
     if name in NUMERIC_ARGUMENT_OBJECTS:
         invalid = [argument for argument in arguments if not NUMERIC_ATOM.fullmatch(argument)]
         if invalid:

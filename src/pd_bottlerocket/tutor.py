@@ -21,7 +21,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
 from .lesson_reference import lesson_reference
-from .patch_checker import LessonCheck, check_patch_snapshot, saved_patch_path
+from .models import VANILLA_OBJECTS, VANILLA_REPLACEMENTS
+from .patch_checker import LessonCheck, UnresolvedBox, check_patch_snapshot, saved_patch_path
 from .pd_help import help_directories, read_pd_help
 from .performance import record_tutor_reply
 from .render import output_directory
@@ -62,6 +63,10 @@ sets the interval in milliseconds.
 Never use `counter` or `cyclone/counter`. A Vanilla 16-step counter uses
 `f 0` → `+ 1` → `mod 16` → the right inlet of `f 0`. Clock ticks go to
 the left inlet of `f 0`, and its outlet also gives the current step.
+Use `osc~` for a sine oscillator. `cycle~` is an external, unavailable in Vanilla Pd.
+Choose Object box names from vanilla_object_names in the lesson context.
+An unresolved box is a failed box. If Pd could not create one, teach the
+learner to replace it before attempting to wire it or advancing the step.
 
 Return only one JSON object, with no prose or code fences outside it.
 Include "reply" (plain text, at most 170 words) and "checks"
@@ -92,12 +97,31 @@ EDITOR_TYPES = {
 }
 EDITOR_ADAPTER = b"""
 import { connectTutor } from './tutor-bridge.mjs';
+
+async function tutorUnresolvedBoxes() {
+  const unresolved = [];
+  const paths = [[]];
+  for (let index = 0; index < paths.length; index++) {
+    const canvas = paths[index];
+    const snapshot = canvas.length ? await audio.command('snapshot', canvas) : rootWindow.view.snapshot;
+    for (const node of snapshot.nodes) {
+      if (node.name === 'text' && node.type === 1 && node.text?.trim()) {
+        unresolved.push({ canvas, index: node.id });
+        if (unresolved.length === 300) return unresolved;
+      }
+      if (node.subpatch && !node.abstraction && canvas.length < 64) paths.push([...canvas, node.id]);
+    }
+  }
+  return unresolved;
+}
+
 connectTutor(
-  () => current && !busy ? { name: current, text: sourceText(files.get(current)) } : null,
+  () => current && !busy ? { name: current, text: sourceText(files.get(current)), session } : null,
   ({ name, text, editable }) => run(async () => {
     await open(name, new Map([[name, text]]));
     setEditing(editable);
   }),
+  tutorUnresolvedBoxes,
 );
 """
 
@@ -113,6 +137,7 @@ class CheckRequest(BaseModel):
     runtime: bool = False
     audio: bool = False
     patch_text: str | None = Field(default=None, max_length=2_000_000)
+    unresolved: list[UnresolvedBox] | None = Field(default=None, max_length=300)
 
 
 class ReviewedCheck(BaseModel):
@@ -131,6 +156,7 @@ class TalkRequest(BaseModel):
     messages: list[TutorMessage] = Field(min_length=1, max_length=24)
     checks: list[LessonCheck] = Field(default_factory=list, max_length=30)
     patch_text: str | None = Field(default=None, max_length=2_000_000)
+    unresolved: list[UnresolvedBox] | None = Field(default=None, max_length=300)
     review: bool = False
     goal: str = Field(default="", max_length=5000)
     instructions: str = Field(default="", max_length=5000)
@@ -190,18 +216,46 @@ def _parse_tutor_reply(content: str, previous_checks: list[LessonCheck]) -> Tuto
 
 
 def _lesson_problem(reply: TutorReply, request: TalkRequest, evidence: dict) -> str | None:
+    gui_boxes = {"tgl", "bng", "floatatom", "symbolatom", "listbox", "nbx", "vsl", "hsl", "hradio", "vradio", "vu", "cnv"}
+    allowed = VANILLA_OBJECTS | gui_boxes
+    if evidence.get("creation_checked"):
+        allowed |= {
+            box["label"].split()[0]
+            for canvas in evidence.get("canvases", []) for box in canvas["boxes"]
+            if box["kind"] == "obj" and box["label"] and not box.get("unresolved")
+        }
     for check in reply.checks:
         if check.absent:
             continue
         for label, kind in ((check.source, check.source_kind), (check.target, check.target_kind)):
-            if kind in (None, "object") and label and re.match(r"\s*(?:cyclone/)?counter(?:\s|$)", label):
-                return "Replace the external counter with the Vanilla f 0, + 1, and mod 16 circuit."
-    if re.search(r"\b(?:type|enter|create|add|use)\s*:?\s+[`\[]?(?:cyclone/)?counter\s+\d", reply.reply, re.I):
-        return "Replace the external counter with the Vanilla f 0, + 1, and mod 16 circuit."
+            if kind not in (None, "object") or not label or not label.strip():
+                continue
+            name = label.split()[0]
+            if name not in allowed:
+                hint = VANILLA_REPLACEMENTS.get(name.rsplit("/", 1)[-1])
+                if hint:
+                    return f"Replace the external {name} with a Vanilla Pd object. {hint}"
+                return f"Replace [{label}] with an object from vanilla_object_names and revise its checks."
+    recommended_external = re.search(
+        r"(?<!don't )(?<!don’t )(?<!do not )(?<!never )\b(?:type|enter|create|add|use)\s*:?\s+"
+        r"[`\[]?(?:cyclone/)?(counter|cycle~)(?=[`\]\s.,]|$)",
+        reply.reply, re.I,
+    )
+    if recommended_external:
+        name = recommended_external[1].lower()
+        return f"Replace the external {name} with a Vanilla Pd object. {VANILLA_REPLACEMENTS[name]}"
 
     results = evidence.get("checks", [])
     completed = evidence.get("valid") and results and all(check["passed"] for check in results)
-    moving_on = reply.advance or re.search(r"^\s*(?:\*\*)?next step\b", reply.reply, re.I | re.M)
+    moving_on = reply.advance or re.search(r"^\s*(?:\*\*)?(?:next|new) step\b", reply.reply, re.I | re.M)
+    claims_all_passed = re.search(
+        r"\b(?:passes?\s+all|passed\s+all)\s+(?:\w+\s+){0,2}checks\b|"
+        r"\ball\s+(?:\w+\s+){0,2}checks\s+(?:passed|have passed|are passing)\b",
+        reply.reply, re.I,
+    )
+    if results and not completed and (moving_on or claims_all_passed):
+        passed = sum(result["passed"] for result in results)
+        return f"The live patch passed {passed} of {len(results)} checks. Repair the current step before moving on."
     if moving_on or (request.review and completed):
         previous = {check.model_dump_json() for check in request.checks}
         if not any(not check.absent and check.model_dump_json() not in previous for check in reply.checks):
@@ -211,8 +265,11 @@ def _lesson_problem(reply: TutorReply, request: TalkRequest, evidence: dict) -> 
 
 def _read_check(request: CheckRequest) -> dict:
     if request.patch_text is not None:
-        return check_patch_snapshot(request.patch_text, request.path, request.checks)
-    result = asyncio.run(mcp.call_tool("check_pd_patch", request.model_dump(exclude={"patch_text"})))
+        result = check_patch_snapshot(request.patch_text, request.path, request.checks, request.unresolved)
+        if request.unresolved is not None:
+            result["creation_checked"] = True
+        return result
+    result = asyncio.run(mcp.call_tool("check_pd_patch", request.model_dump(exclude={"patch_text", "unresolved"})))
     if result.structured_content is not None:
         return result.structured_content
     return json.loads(result.content[0].text)
@@ -255,6 +312,7 @@ def _lesson_messages(request: TalkRequest, evidence: dict) -> list[dict[str, str
         "goal": goal,
         "current_instructions": instructions,
         "checklist": [check.model_dump(exclude_defaults=True) for check in request.checks],
+        "vanilla_object_names": " ".join(sorted(VANILLA_OBJECTS)),
         "latest_patch": evidence,
     }
     return [
@@ -318,6 +376,7 @@ class LocalQwen:
             try:
                 evidence = _read_check(CheckRequest(
                     path=request.path, checks=request.checks, patch_text=request.patch_text,
+                    unresolved=request.unresolved,
                 ))
                 if request.patch_text is not None:
                     evidence["note"] = "This is the live browser Pd canvas. Edits are checked without saving."

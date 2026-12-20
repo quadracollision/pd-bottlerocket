@@ -11,6 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from .models import VANILLA_REPLACEMENTS
 from .pd_validation import (
     PD_GRAPHICAL_RECORDS, ProbeCanvas, find_pd_binary, metro_interval,
     validate_audio_output_with_runtime, validate_pd_with_runtime,
@@ -25,6 +26,7 @@ class Box:
     line: int
     child: Canvas | None = None
     x: int = 0
+    unresolved: bool = False
 
 
 @dataclass
@@ -47,6 +49,11 @@ class LessonCheck(BaseModel):
     outlet: int = Field(default=0, ge=0)
     inlet: int = Field(default=0, ge=0)
     absent: bool = Field(default=False, description="Require this box or cord to be absent")
+
+
+class UnresolvedBox(BaseModel):
+    canvas: list[int] = Field(max_length=64)
+    index: int = Field(ge=0)
 
 
 RECORD = re.compile(r"(?:\\.|[^;\\])+", re.DOTALL)
@@ -186,12 +193,14 @@ def _check_step(check: LessonCheck, matches: list[Canvas]) -> dict:
         reason = "Canvas not found" if not matches else "More than one canvas has this name"
         return {"label": label, "passed": False, "detail": reason}
     canvas = matches[0]
-    sources = {i for i, box in enumerate(canvas.boxes) if _matches_box(box, check.source, check.source_kind)}
+    found_sources = {i for i, box in enumerate(canvas.boxes) if _matches_box(box, check.source, check.source_kind)}
+    sources = {i for i in found_sources if check.absent or not canvas.boxes[i].unresolved}
     if check.target is None:
         passed = bool(sources)
-        detail = "Box found" if passed else "Box not found"
+        detail = "Box found" if passed else "Box could not be created" if found_sources else "Box not found"
     else:
-        targets = {i for i, box in enumerate(canvas.boxes) if _matches_box(box, check.target, check.target_kind)}
+        found_targets = {i for i, box in enumerate(canvas.boxes) if _matches_box(box, check.target, check.target_kind)}
+        targets = {i for i in found_targets if check.absent or not canvas.boxes[i].unresolved}
         actual_ports = sorted({
             (outlet, inlet)
             for source, outlet, target, inlet, _ in canvas.cords
@@ -203,6 +212,8 @@ def _check_step(check: LessonCheck, matches: list[Canvas]) -> dict:
         elif actual_ports:
             ports = ", ".join(f"outlet {outlet + 1} → inlet {inlet + 1}" for outlet, inlet in actual_ports)
             detail = f"Found {ports} instead"
+        elif (found_sources and not sources) or (found_targets and not targets):
+            detail = "A box in this connection could not be created"
         else:
             detail = "Cord not found"
     if check.absent:
@@ -277,24 +288,47 @@ def check_saved_patch(
     return _check_text(content.decode("utf-8-sig"), str(file), str(modified), checks, runtime, audio)
 
 
-def check_patch_snapshot(text: str, name: str, checks: list[LessonCheck] | None = None) -> dict:
+def check_patch_snapshot(
+    text: str, name: str, checks: list[LessonCheck] | None = None,
+    unresolved: list[UnresolvedBox] | None = None,
+) -> dict:
     """Check a browser editor's current document without writing or running it."""
     digest = sha256(text.encode()).hexdigest()
-    return _check_text(text, Path(name).name, digest, checks, False, False)
+    return _check_text(text, Path(name).name, digest, checks, False, False, unresolved=unresolved)
+
+
+def _mark_unresolved(root: Canvas, unresolved: list[UnresolvedBox]) -> None:
+    for item in unresolved:
+        canvas = root
+        for index in item.canvas:
+            if index < 0 or index >= len(canvas.boxes) or canvas.boxes[index].child is None:
+                break
+            canvas = canvas.boxes[index].child
+        else:
+            if item.index < len(canvas.boxes):
+                canvas.boxes[item.index].unresolved = True
 
 
 def _check_text(
     patch_text: str, label: str, revision: str, checks: list[LessonCheck] | None,
-    runtime: bool, audio: bool,
+    runtime: bool, audio: bool, unresolved: list[UnresolvedBox] | None = None,
 ) -> dict:
     patch, errors = parse_saved_patch(patch_text)
+    if unresolved:
+        _mark_unresolved(patch, unresolved)
     canvases = list(_canvases(patch))
     summary = []
     for names, canvas in canvases:
         errors.extend(_wiring_errors(names, canvas))
+        for box in canvas.boxes:
+            if box.unresolved:
+                location = " / ".join(names) or "Main canvas"
+                name = box.label.split()[0].rsplit("/", 1)[-1] if box.label else ""
+                hint = VANILLA_REPLACEMENTS.get(name, "")
+                errors.append(f"{location}: [{box.label}] could not be created in Browser Pd. {hint}".rstrip())
         summary.append({
             "canvas": list(names),
-            "boxes": [{"index": i, "kind": b.kind, "label": b.label}
+            "boxes": [{"index": i, "kind": b.kind, "label": b.label, **({"unresolved": True} if b.unresolved else {})}
                       for i, b in enumerate(canvas.boxes) if b.kind != "text"],
             "connections": [{"source": s, "outlet": o, "target": t, "inlet": j}
                             for s, o, t, j, _ in canvas.cords],

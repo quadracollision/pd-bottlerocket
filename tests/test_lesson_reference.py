@@ -4,7 +4,7 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from pd_bottlerocket.lesson_reference import lesson_reference
-from pd_bottlerocket.patch_checker import LessonCheck, check_patch_snapshot
+from pd_bottlerocket.patch_checker import LessonCheck, UnresolvedBox, check_patch_snapshot
 from pd_bottlerocket.pd_help import read_pd_help
 from pd_bottlerocket.tutor import (
     LocalQwen, TalkRequest, TutorReply, _lesson_messages, _lesson_problem, _parse_tutor_reply,
@@ -129,6 +129,35 @@ def test_review_of_a_finished_step_needs_new_checks():
     evidence = {"valid": True, "checks": [{"passed": True}]}
     reply = TutorReply(reply="Add a step counter.", checks=[clock])
     assert "fresh checks" in _lesson_problem(reply, request, evidence)
+
+
+def test_live_checker_fails_boxes_that_browser_pd_could_not_create():
+    patch = (
+        "#N canvas 0 0 400 250 12;\n#N canvas 0 0 400 250 acid 0;\n"
+        "#X obj 30 40 mtof;\n#X obj 30 100 cycle~;\n"
+        "#X restore 30 40 pd acid;\n"
+    )
+    checks = [
+        LessonCheck(canvas=["acid"], source="mtof"),
+        LessonCheck(canvas=["acid"], source="cycle~"),
+        LessonCheck(canvas=["acid"], source="mtof", target="cycle~"),
+    ]
+    result = check_patch_snapshot(patch, "acid.pd", checks, [UnresolvedBox(canvas=[0], index=1)])
+    assert [check["passed"] for check in result["checks"]] == [True, False, False]
+    assert result["checks"][1]["detail"] == "Box could not be created"
+    assert not result["valid"]
+    assert "[osc~]" in result["errors"][0]
+
+
+def test_tutor_rejects_external_objects_and_false_pass_claims():
+    request = TalkRequest(messages=[{"role": "user", "content": "Check my patch."}])
+    evidence = {"valid": False, "checks": [{"passed": True}, {"passed": False}]}
+    external = TutorReply(reply="Add cycle~.", checks=[LessonCheck(source="cycle~")])
+    assert "Use [osc~]" in _lesson_problem(external, request, evidence)
+    false_pass = TutorReply(reply="Your patch actually passes all 2 checks.")
+    assert "passed 1 of 2" in _lesson_problem(false_pass, request, evidence)
+    new_step = TutorReply(reply="New step: connect the output.", checks=[LessonCheck(source="dac~")])
+    assert "Repair the current step" in _lesson_problem(new_step, request, evidence)
 
 
 def test_tutor_retries_a_step_that_uses_an_external_counter(monkeypatch):
