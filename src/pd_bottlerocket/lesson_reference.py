@@ -10,7 +10,7 @@ from typing import TypedDict
 
 from .diagram_layout import patch_cords, positions
 from .models import ConnectionSpec, NodeSpec, PatchSpec
-from .patch_checker import Box, LessonBoxKind, LessonCheck, _ports
+from .patch_checker import Box, LessonBoxKind, LessonCheck, _ports, is_number_box_check
 from .render import _svg_node
 
 
@@ -21,7 +21,9 @@ class _ReferenceCanvas:
 
     def add(self, label: str, kind: LessonBoxKind | None = None) -> NodeSpec:
         label = label.strip()
-        if kind is None:
+        if is_number_box_check(label, kind):
+            kind, label = "number", "Number"
+        elif kind is None:
             kind = _DEFAULT_KINDS.get(label, "subpatch" if label.startswith("pd ") else "object")
         if kind == "subpatch":
             label = label.removeprefix("pd ")
@@ -37,7 +39,7 @@ class _ReferenceCanvas:
 
 _DEFAULT_KINDS = {
     "tgl": "toggle", "bng": "bang", "hsl": "slider", "vsl": "slider",
-    "floatatom": "number", "nbx": "number",
+    "nbx": "number",
 }
 _HELP_FOR_KIND = {
     "subpatch": "pd", "message": "message", "toggle": "tgl",

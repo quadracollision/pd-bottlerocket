@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from .agent_backends import CommandBackend, EndpointBackend
 from .lesson_reference import lesson_reference
 from .models import VANILLA_OBJECTS, VANILLA_REPLACEMENTS
-from .patch_checker import LessonCheck, UnresolvedBox, check_patch_snapshot, saved_patch_path
+from .patch_checker import NUMBER_BOX_MENU, LessonCheck, UnresolvedBox, check_patch_snapshot, saved_patch_path
 from .pd_help import help_directories, read_pd_help
 from .performance import record_tutor_reply
 from .render import output_directory
@@ -54,11 +54,15 @@ In Browser Pd, right-click a subpatch box and choose Open while editing.
 Alternatively turn off Edit Mode and click the box once. Turn Edit Mode
 back on in the subpatch to add boxes and cords. To create a subpatch named
 drumbeat, choose Put → Object, place the box, and enter `pd drumbeat`.
-In Browser Pd, commit box text by clicking blank canvas or pressing
-Command+Enter on Mac (Ctrl+Enter also works). Plain Enter adds a newline.
+In Browser Pd, commit Object and Message box text with Return or by clicking
+blank canvas. Use Shift+Return for a line break inside an Object or Message box.
 For a toggle, choose Put → Toggle and click to place the square control.
 The toggle starts off by default. In checks, represent it with
 {"source":"tgl","source_kind":"toggle"}.
+For a number box, tell the learner to choose Put → Number and click to place it.
+In checks use {"source":"Number","source_kind":"number"} or the corresponding
+target fields. floatatom is a saved-file record name. Never tell the learner
+to type it into an Object box. If they already did, have them delete it first.
 A new empty subpatch has no ports. Add inlet or outlet objects inside it
 when the lesson actually needs those ports.
 `metro` has two inlets. Wire start/stop to the left inlet. The right inlet
@@ -84,7 +88,7 @@ When giving a new build step, set "advance": true and include fresh checks
 for the new boxes and cords. Keep the prior checks while repairing the current
 step or answering a question about it.
 For non-object boxes, use source_kind or target_kind from message, number,
-bang, toggle, slider, or subpatch. Use the labels tgl, bng, hsl, or floatatom
+bang, toggle, slider, or subpatch. Use the labels tgl, bng, hsl, or Number
 for those controls when you do not need to check a specific label.
 For example: {"source":"pd drumbeat","source_kind":"subpatch"} and
 {"canvas":["drumbeat"],"source":"tgl","source_kind":"toggle","target":"metro 125"}.
@@ -148,8 +152,9 @@ def _normalize_model_check(check: object) -> object:
     if not isinstance(check, dict) or "source" in check:
         return check
     kind = check.get("source_kind")
-    if kind in ("toggle", "bang"):
-        return {**check, "source": "tgl" if kind == "toggle" else "bng"}
+    default_labels = {"toggle": "tgl", "bang": "bng", "number": "Number"}
+    if isinstance(kind, str) and kind in default_labels:
+        return {**check, "source": default_labels[kind]}
     target = check.get("target")
     if (
         kind == "subpatch" and isinstance(target, str) and target.strip()
@@ -205,18 +210,22 @@ def _lesson_problem(reply: TutorReply, request: TalkRequest, evidence: dict) -> 
             if kind not in (None, "object") or not label or not label.strip():
                 continue
             name = label.split()[0]
+            if name == "floatatom" and kind == "object":
+                return f"Use {NUMBER_BOX_MENU} and check it with kind number and label Number."
             if name not in allowed:
                 hint = VANILLA_REPLACEMENTS.get(name.rsplit("/", 1)[-1])
                 if hint:
                     return f"Replace the external {name} with a Vanilla Pd object. {hint}"
                 return f"Replace [{label}] with an object from vanilla_object_names and revise its checks."
-    recommended_external = re.search(
+    recommended_name = re.search(
         r"(?<!don't )(?<!don’t )(?<!do not )(?<!never )\b(?:type|enter|create|add|use)\s*:?\s+"
-        r"[`\[]?(?:cyclone/)?(counter|cycle~)(?=[`\]\s.,]|$)",
+        r"[`\[]?(?:cyclone/)?(counter|cycle~|floatatom)(?=[`\]\s.,]|$)",
         reply.reply, re.I,
     )
-    if recommended_external:
-        name = recommended_external[1].lower()
+    if recommended_name:
+        name = recommended_name[1].lower()
+        if name == "floatatom":
+            return f"Tell the learner to choose {NUMBER_BOX_MENU} and click to place the box."
         return f"Replace the external {name} with a Vanilla Pd object. {VANILLA_REPLACEMENTS[name]}"
 
     results = evidence.get("checks", [])

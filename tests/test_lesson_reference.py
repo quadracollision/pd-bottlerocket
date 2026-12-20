@@ -39,6 +39,41 @@ def test_box_kind_is_shared_by_the_reference_and_checker():
     assert right["checks"][0]["passed"]
 
 
+def test_number_box_reference_shows_put_menu_name_and_checks_real_box():
+    checks = [
+        LessonCheck(source="floatatom", source_kind="number"),
+        LessonCheck(source="f 0", target="Number", target_kind="number"),
+    ]
+    [preview] = lesson_reference(checks)
+    assert [(box["label"], box["operator"]) for box in preview["boxes"]] == [
+        ("Number", "floatatom"), ("f 0", "f"),
+    ]
+    assert "floatatom" not in preview["svg"]
+    base = "#N canvas 0 0 400 250 12;\n#X obj 30 40 f 0;\n"
+    cord = "#X connect 0 0 1 0;\n"
+    bad = check_patch_snapshot(
+        base + "#X obj 30 100 floatatom;\n" + cord, "test.pd", checks,
+        [UnresolvedBox(canvas=[], index=1)],
+    )
+    assert all(not check["passed"] for check in bad["checks"])
+    assert all("Put → Number" in check["detail"] for check in bad["checks"])
+    assert any("Delete this Object box" in error for error in bad["errors"])
+    good = check_patch_snapshot(
+        base + "#X floatatom 30 100 5 0 0 0 - - - 0;\n" + cord, "test.pd", checks,
+    )
+    assert all(check["passed"] for check in good["checks"])
+    assert good["checks"][1]["label"] == "[f 0] outlet 1 → Number box inlet 1"
+
+
+def test_tutor_rejects_typing_floatatom_into_an_object():
+    request = TalkRequest(messages=[{"role": "user", "content": "Show the current step number."}])
+    for reply in (
+        TutorReply(reply="Type `floatatom` into an Object box."),
+        TutorReply(reply="Add the box.", checks=[LessonCheck(source="floatatom", source_kind="object")]),
+    ):
+        assert "Put → Number" in _lesson_problem(reply, request, {})
+
+
 def test_reference_does_not_interpret_model_labels_as_markup():
     svg = lesson_reference([LessonCheck(source="<script>text</script>")])[0]["svg"]
     assert "<script>" not in svg

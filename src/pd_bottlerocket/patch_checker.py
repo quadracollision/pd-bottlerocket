@@ -36,6 +36,14 @@ class Canvas:
 
 
 LessonBoxKind = Literal["object", "message", "number", "bang", "toggle", "slider", "subpatch"]
+NUMBER_BOX_MENU = "Put → Number"
+
+
+def is_number_box_check(label: str, kind: LessonBoxKind | None) -> bool:
+    name = label.strip().lower()
+    return (kind in (None, "number") and name == "floatatom") or (
+        kind == "number" and name in {"number", "number box"}
+    )
 
 
 class LessonCheck(BaseModel):
@@ -184,9 +192,14 @@ def _wiring_errors(path: tuple[str, ...], canvas: Canvas) -> list[str]:
 
 def _check_step(check: LessonCheck, matches: list[Canvas]) -> dict:
     prefix = f"{' / '.join(check.canvas)} · " if check.canvas else ""
-    label = f"{prefix}[{check.source}]"
+    source_is_number = is_number_box_check(check.source, check.source_kind)
+    source_label = "Number box" if source_is_number else f"[{check.source}]"
+    label = prefix + source_label
+    target_is_number = False
     if check.target is not None:
-        label += f" outlet {check.outlet + 1} → [{check.target}] inlet {check.inlet + 1}"
+        target_is_number = is_number_box_check(check.target, check.target_kind)
+        target_label = "Number box" if target_is_number else f"[{check.target}]"
+        label += f" outlet {check.outlet + 1} → {target_label} inlet {check.inlet + 1}"
     if check.absent:
         label = f"Remove {label}"
     if len(matches) != 1:
@@ -198,6 +211,8 @@ def _check_step(check: LessonCheck, matches: list[Canvas]) -> dict:
     if check.target is None:
         passed = bool(sources)
         detail = "Box found" if passed else "Box could not be created" if found_sources else "Box not found"
+        if source_is_number and not found_sources:
+            detail = f"Choose {NUMBER_BOX_MENU} to add the Number box."
     else:
         found_targets = {i for i, box in enumerate(canvas.boxes) if _matches_box(box, check.target, check.target_kind)}
         targets = {i for i in found_targets if check.absent or not canvas.boxes[i].unresolved}
@@ -214,6 +229,8 @@ def _check_step(check: LessonCheck, matches: list[Canvas]) -> dict:
             detail = f"Found {ports} instead"
         elif (found_sources and not sources) or (found_targets and not targets):
             detail = "A box in this connection could not be created"
+        elif (source_is_number and not sources) or (target_is_number and not targets):
+            detail = f"Choose {NUMBER_BOX_MENU}, then connect the cord."
         else:
             detail = "Cord not found"
     if check.absent:
@@ -224,6 +241,8 @@ def _check_step(check: LessonCheck, matches: list[Canvas]) -> dict:
 def _matches_box(box: Box, label: str, kind: LessonBoxKind | None = None) -> bool:
     if box.kind == "text":
         return False
+    if is_number_box_check(label, kind):
+        return box.kind == "floatatom"
     if kind:
         name = box.label.split(" ", 1)[0] if box.kind == "obj" else ""
         actual = {"tgl": "toggle", "bng": "bang", "hsl": "slider", "vsl": "slider", "nbx": "number"}.get(name)
@@ -325,6 +344,8 @@ def _check_text(
                 location = " / ".join(names) or "Main canvas"
                 name = box.label.split()[0].rsplit("/", 1)[-1] if box.label else ""
                 hint = VANILLA_REPLACEMENTS.get(name, "")
+                if box.kind == "obj" and name == "floatatom":
+                    hint = f"Delete this Object box and choose {NUMBER_BOX_MENU} to place a Number box."
                 errors.append(f"{location}: [{box.label}] could not be created in Browser Pd. {hint}".rstrip())
         summary.append({
             "canvas": list(names),
