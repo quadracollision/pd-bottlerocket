@@ -154,30 +154,18 @@ function showReferenceCanvas() {
 function updateReference(canvases) {
   const select = byId("reference-canvas");
   const previous = referenceCanvases[Number(select.value || 0)]?.title;
+  const wasHidden = referencePanel.hidden;
   referenceCanvases = canvases || [];
   referencePanel.hidden = !referenceCanvases.length;
   select.hidden = referenceCanvases.length < 2;
   select.replaceChildren(...referenceCanvases.map((canvas, index) => new Option(canvas.title, index)));
   const retained = referenceCanvases.findIndex(canvas => canvas.title === previous);
   if (retained >= 0) select.value = retained;
-  if (referenceCanvases.length) conversation.append(referencePanel);
-  else referencePanel.open = false;
+  if (wasHidden || referencePanel.hidden) referencePanel.open = !referencePanel.hidden;
   showReferenceCanvas();
 }
 
 byId("reference-canvas").addEventListener("change", showReferenceCanvas);
-
-function scrollToReference() {
-  if (!referencePanel.open || referencePanel.hidden) return;
-  const panel = referencePanel.getBoundingClientRect();
-  const viewport = conversation.getBoundingClientRect();
-  if (panel.bottom > viewport.bottom) {
-    conversation.scrollTop += Math.min(panel.top - viewport.top, panel.bottom - viewport.bottom);
-  }
-}
-
-referencePanel.addEventListener("toggle", scrollToReference);
-byId("reference-image").addEventListener("load", scrollToReference);
 
 async function ask(text) {
   if (!text || state.talk) return;

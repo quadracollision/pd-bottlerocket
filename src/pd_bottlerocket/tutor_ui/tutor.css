@@ -62,10 +62,10 @@ main {
 .message.user::before { content: "You"; }
 .message.assistant::before { content: "Qwen"; }
 .message.error::before { content: "Qwen error"; }
-.lesson-reference { border-top: 1px solid var(--rule); padding: 8px 0 12px; }
+.lesson-reference { flex: none; border-top: 1px solid var(--rule); padding: 8px 0; }
 .lesson-reference summary { cursor: pointer; font-size: 14px; }
 .lesson-reference select { max-width: 100%; margin-top: 8px; font-size: 13px; }
-.reference-drawing { margin-top: 8px; overflow: auto; }
+.reference-drawing { margin-top: 8px; max-height: min(160px, 15dvh); overflow: auto; }
 .reference-drawing img { display: block; }
 
 .composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }

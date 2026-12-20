@@ -42,7 +42,9 @@ press Delete. Use File → Save. Avoid guessing about keyboard shortcuts.
 In Browser Pd, right-click a subpatch box and choose Open while editing.
 Alternatively turn off Edit Mode and click the box once. Turn Edit Mode
 back on in the subpatch to add boxes and cords. To create a subpatch named
-drumbeat, enter the exact text `pd drumbeat` in an Object box.
+drumbeat, choose Put → Object, place the box, and enter `pd drumbeat`.
+A new empty subpatch has no ports. Add inlet or outlet objects inside it
+when the lesson actually needs those ports.
 
 Return only one JSON object, with no prose or code fences outside it.
 Include "reply" (plain text, at most 170 words) and "checks"
