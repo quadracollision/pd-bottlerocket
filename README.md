@@ -14,8 +14,8 @@ To use the tutor with your own agent, download or clone the project and follow t
 | Eight-step kick, snare, and hat sequencer | Qwen | [Pd](examples/drum-sequencer/drum-sequencer.pd) · [SVG](examples/drum-sequencer/drum-sequencer.svg) |
 | Second eight-step drum sequencer | Qwen | [Pd](examples/drumseq2/drumseq2.pd) · [SVG](examples/drumseq2/drumseq2.svg) |
 | Polyrhythm drum machine with two sections | Qwen | [Pd](examples/polyrhythm-drums/polyrhythm-drums.pd) · [SVG](examples/polyrhythm-drums/polyrhythm-drums.svg) |
-| Codex example #1 | Codex | [Pd](examples/codex-example-1/codex-example-1.pd) |
-| Codex example #2 | Codex | [Pd](examples/codex-example-2/codex-example-2.pd) |
+| Codex example #1 | Codex | [Pd](examples/codex-example-1/codex-example-1.pd) · [SVG](examples/codex-example-1/codex-example-1.svg) |
+| Codex example #2 | Codex | [Pd](examples/codex-example-2/codex-example-2.pd) · [SVG](examples/codex-example-2/codex-example-2.svg) |
 
 ## Run it with Qwen Code
 

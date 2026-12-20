@@ -3,6 +3,23 @@
 Open a terminal in the Bottlerocket project folder and run `uv sync` once.
 Then start a connector for the agent you want to use.
 
+## Run Bottlerocket locally
+
+Use a built [pd-js checkout](https://github.com/quadracollision/pd-js) to run the
+tutor on your computer. Replace `/path/to/pd-js` with the checkout directory.
+
+```sh
+# Codex CLI
+uv run pd-bottlerocket --pd-js /path/to/pd-js --backend codex
+
+# Qwen on a local model server such as oMLX
+uv run pd-bottlerocket --pd-js /path/to/pd-js --endpoint http://127.0.0.1:8000/v1 --model your-model
+```
+
+These commands open a local address in your browser with the agent already
+connected. For Claude Code, a cloud API, or a custom agent, use the same
+options shown below and replace `--web` with `--pd-js /path/to/pd-js`.
+
 ## Codex or Claude Code
 
 Install the agent's CLI and sign in before starting Bottlerocket.
