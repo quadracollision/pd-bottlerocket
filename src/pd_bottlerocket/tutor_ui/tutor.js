@@ -282,8 +282,6 @@ window.addEventListener("message", event => {
   checkPatch();
 });
 
-byId("use-editor").addEventListener("click", () => checkPatch());
-
 async function loadInitialPatch(path) {
   let patch = blankPatch;
   if (path) {
