@@ -227,7 +227,7 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 class LocalQwen:
-    def __init__(self, base_url: str, model: str | None, api_key: str | None, max_tokens: int | None = None):
+    def __init__(self, base_url: str, model: str | None, api_key: str | None):
         parsed = urlsplit(base_url)
         if (parsed.scheme not in {"http", "https"} or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
                 or parsed.username or parsed.password or parsed.query or parsed.fragment):
@@ -235,7 +235,6 @@ class LocalQwen:
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
-        self.max_tokens = max_tokens
 
     def _request(self, path: str, body: dict | None = None) -> dict:
         headers = {"Content-Type": "application/json"}
@@ -296,7 +295,7 @@ class LocalQwen:
             evidence["note"] = "Canvas details omitted due to patch size. Exact step results are included."
         messages = _lesson_messages(request, evidence)
         model = self._model_name()
-        response_options = {"max_tokens": self.max_tokens} if self.max_tokens is not None else {}
+        response_options = {}
         for _ in range(2):
             start = perf_counter()
             response = self._request("chat/completions", {
@@ -468,15 +467,6 @@ def _omlx_api_key() -> str | None:
         return None
 
 
-def _qwen_code_max_tokens(settings_path: Path) -> int | None:
-    try:
-        settings = json.loads(settings_path.read_text())
-        limit = settings["model"]["generationConfig"]["samplingParams"]["max_tokens"]
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-    return limit if type(limit) is int and limit > 0 else None
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, default=output_directory(), help="Folder containing lesson patches")
@@ -493,8 +483,7 @@ def main() -> None:
     api_key = os.environ.get("PD_TUTOR_API_KEY")
     if api_key is None and url.rstrip("/") == "http://127.0.0.1:8000/v1":
         api_key = _omlx_api_key()
-    max_tokens = _qwen_code_max_tokens(Path.home() / ".qwen" / "settings.json")
-    qwen = LocalQwen(url, os.environ.get("PD_TUTOR_MODEL"), api_key, max_tokens=max_tokens)
+    qwen = LocalQwen(url, os.environ.get("PD_TUTOR_MODEL"), api_key)
     with TutorServer(args.port, qwen, args.patch, editor) as server:
         local_url = f"http://{server.host}/"
         print(f"pd-bottlerocket is running at {local_url}", flush=True)

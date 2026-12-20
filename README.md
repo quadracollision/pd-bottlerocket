@@ -89,8 +89,7 @@ To start with a particular file, pass `--patch filename.pd` and, if needed,
 The tutor uses the local oMLX endpoint at `http://127.0.0.1:8000/v1` by default. Set
 `PD_TUTOR_QWEN_URL`, `PD_TUTOR_MODEL`, or `PD_TUTOR_API_KEY` to use another
 local OpenAI-compatible setup.
-The tutor uses the output token limit in Qwen Code's user settings when set.
-Otherwise it uses the local model server's default.
+The local model server sets the tutor's output token limit.
 
 In Qwen Code, use the `learn_pd_patch` prompt and have Qwen call
 `check_pd_patch` on each save. Paths are relative to `PD_DIAGRAM_OUTPUT_DIR`,

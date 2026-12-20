@@ -7,7 +7,6 @@ from pd_bottlerocket.lesson_reference import lesson_reference
 from pd_bottlerocket.patch_checker import LessonCheck, check_patch_snapshot
 from pd_bottlerocket.tutor import (
     LocalQwen, TalkRequest, TutorReply, _lesson_messages, _lesson_problem, _parse_tutor_reply,
-    _qwen_code_max_tokens,
 )
 
 
@@ -146,6 +145,7 @@ def test_tutor_retries_missing_or_truncated_qwen_output(monkeypatch, finish_reas
     request_options = []
 
     def model_response(path, body):
+        assert "max_tokens" not in body
         request_options.append(body.get("chat_template_kwargs"))
         if len(request_options) == 1:
             return {"choices": [{"finish_reason": finish_reason, "message": {"content": content}}]}
@@ -174,27 +174,6 @@ def test_tutor_reports_the_token_limit_if_retry_is_also_truncated(monkeypatch):
     with pytest.raises(RuntimeError, match="response token limit"):
         tutor.teach(request)
     assert len(calls) == 2
-
-
-def test_tutor_inherits_qwen_code_limit_or_lets_the_server_choose(tmp_path, monkeypatch):
-    settings = tmp_path / "settings.json"
-    assert _qwen_code_max_tokens(settings) is None
-    settings.write_text('{"model":{"generationConfig":{"samplingParams":{"max_tokens":16384}}}}')
-    max_tokens = _qwen_code_max_tokens(settings)
-    assert max_tokens == 16384
-    request = TalkRequest(messages=[{"role": "user", "content": "check"}])
-    sent = []
-
-    def model_response(path, body):
-        sent.append(body)
-        return {"choices": [{"message": {"content": '{"reply":"Ready.","checks":[]}'}}]}
-
-    for limit in (max_tokens, None):
-        tutor = LocalQwen("http://127.0.0.1:8000/v1", "qwen-test", None, max_tokens=limit)
-        monkeypatch.setattr(tutor, "_request", model_response)
-        tutor.teach(request)
-    assert sent[0]["max_tokens"] == 16384
-    assert "max_tokens" not in sent[1]
 
 
 def test_compacted_conversation_keeps_the_goal_instructions_and_exact_checks():
