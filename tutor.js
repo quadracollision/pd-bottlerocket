@@ -519,12 +519,12 @@ function openPairingSettings() {
     byId("connector-port").value = port;
     byId("connector-code").value = code;
     if (!settings.open) settings.showModal();
+    settings.scrollTop = 0;
     byId("connect").focus();
   }
 }
 
 if (hosted) {
-  byId("connection-form").hidden = false;
   window.addEventListener("hashchange", openPairingSettings);
   openPairingSettings();
   adjustButtons();
@@ -533,6 +533,7 @@ if (hosted) {
 } else {
   api("/api/session").then(session => {
     useAgent(session.agent);
+    byId("local-agent-status").textContent = `Using ${agentLabel}.`;
     if (session.editor) {
       initialPatch = session.patch;
       mountEditor();
@@ -540,6 +541,7 @@ if (hosted) {
       watchStatus("Browser Pd unavailable");
     }
   }).catch(error => {
+    byId("local-agent-status").textContent = error.message;
     watchStatus(error.message, "bad");
   });
 }
