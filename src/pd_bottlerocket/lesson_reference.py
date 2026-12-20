@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from html import escape
 from math import ceil, floor
 from typing import TypedDict
@@ -95,6 +95,14 @@ def _preview(canvas: _ReferenceCanvas, title: str) -> ReferencePreview:
     for edge in spec.connections:
         inlet_counts[edge.target] = max(inlet_counts[edge.target], edge.inlet + 1)
         outlet_counts[edge.source] = max(outlet_counts[edge.source], edge.outlet + 1)
+    inputs = spec.ports("inlet")
+    if len(inputs) == 1 and outgoing[inputs[0].id] == 1:
+        inlet = inputs[0].id
+        edge = next(edge for edge in edges if edge.source == inlet)
+        if edge.target != inlet:
+            target_x = pd_port_x(boxes[edge.target], edge.inlet, inlet_counts[edge.target])
+            source_x = pd_port_x(boxes[inlet], edge.outlet, outlet_counts[inlet])
+            boxes[inlet] = replace(boxes[inlet], x=boxes[inlet].x + target_x - source_x)
     xs = [value for box in boxes.values() for value in (box.x, box.right)]
     ys = [value for box in boxes.values() for value in (box.y, box.bottom)]
     x, y = floor(min(xs)) - 10, floor(min(ys)) - 10

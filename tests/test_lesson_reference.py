@@ -83,6 +83,7 @@ def test_reference_draws_long_selector_with_pd_ports_and_straight_cords():
     assert float(outlets[0].get("x")) == float(box.get("x"))
     wires = svg.findall("{*}polyline")
     assert all(len(wire.get("points").split()) == 2 for wire in wires)
+    assert len({point.split(",")[0] for point in wires[0].get("points").split()}) == 1
     notes = {box["label"]: box["x"] for box in preview["boxes"]}
     assert notes["36"] < notes["39"] < notes["43"]
     for wire, index in zip(wires[1:], (7, 0, 3)):

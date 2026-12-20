@@ -3,6 +3,7 @@
 from collections import defaultdict, deque
 from dataclasses import dataclass
 import heapq
+from math import ceil
 import textwrap
 
 from .models import NodeSpec, PatchSpec
@@ -99,7 +100,7 @@ def _layers(spec: PatchSpec) -> dict[int, list[NodeSpec]]:
 
 def _pd_size(node: NodeSpec) -> tuple[int, int]:
     lines = label_lines(node, pd_style=True)
-    width = 7 * max(3, max(map(len, lines))) + 4
+    width = ceil(7.4 * max(3, max(map(len, lines)))) + 4
     if node.kind in {"toggle", "bang"}:
         return 19, 19
     if node.kind == "slider":
