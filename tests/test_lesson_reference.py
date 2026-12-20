@@ -196,3 +196,40 @@ def test_compacted_conversation_keeps_the_goal_instructions_and_exact_checks():
     assert [message["content"] for message in prompt[2:]] == [
         "Turn 19", "Turn 20", "Turn 21", "Turn 22", "Check the cord now.",
     ]
+
+
+def test_qwen_gets_patch_changes_since_its_previous_review(monkeypatch):
+    tutor = LocalQwen("http://127.0.0.1:8000/v1", "qwen-test", None)
+    blank_clock = "#N canvas 0 0 400 250 12;\n#X obj 30 40 tgl;\n#X obj 30 100 metro 125;\n"
+    wired_clock = blank_clock + "#X connect 0 0 1 0;\n"
+    request = TalkRequest(
+        path="acid.pd",
+        patch_text=blank_clock,
+        checks=[LessonCheck(source="tgl", target="metro 125")],
+        messages=[{"role": "user", "content": "Did I fix the wire?"}],
+    )
+    seen = []
+
+    def model_response(path, body):
+        context = json.loads(body["messages"][1]["content"].partition(": ")[2])
+        seen.append(context["latest_patch"].get("patch_changes"))
+        return {"choices": [{"message": {"content": '{"reply":"I checked the clock."}'}}]}
+
+    monkeypatch.setattr(tutor, "_request", model_response)
+    initial = tutor.teach(request)
+    assert initial.reviewed_patch.checks[0].passed is False
+    edited_request = request.model_copy(update={
+        "patch_text": wired_clock, "previous_review": initial.reviewed_patch,
+    })
+    edited = tutor.teach(edited_request)
+    unchanged_request = edited_request.model_copy(update={"previous_review": edited.reviewed_patch})
+    tutor.teach(unchanged_request)
+    tutor.teach(request.model_copy(update={"previous_review": edited.reviewed_patch}))
+
+    cord = "[tgl] outlet 1 → [metro 125] inlet 1"
+    assert seen == [
+        None,
+        {"revision_changed": True, "now_passing": [cord], "now_failing": []},
+        {"revision_changed": False, "now_passing": [], "now_failing": []},
+        {"revision_changed": True, "now_passing": [], "now_failing": [cord]},
+    ]

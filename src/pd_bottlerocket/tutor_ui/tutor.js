@@ -9,7 +9,7 @@ const chat = byId("lesson-chat");
 const chatToggle = byId("chat-toggle");
 const chatTitlebar = byId("chat-titlebar");
 let referenceCanvases = [];
-const state = {messages: [], instructions: "", checks: [], talk: false, checking: false, epoch: 0};
+const state = {messages: [], instructions: "", checks: [], previousReview: null, talk: false, checking: false, epoch: 0};
 let editorPatch = null;
 let checkedEditorPatch = null;
 let initialPatch = "";
@@ -208,12 +208,14 @@ async function ask(text, review = false) {
       instructions: state.instructions,
       messages: state.messages.slice(-5),
       checks: state.checks,
+      previous_review: state.previousReview,
       review,
     });
     pending.textContent = reply.reply;
     state.messages.push({role: "assistant", content: reply.reply});
     const newStep = JSON.stringify(state.checks) !== JSON.stringify(reply.checks);
     state.checks = reply.checks;
+    state.previousReview = reply.reviewed_patch ?? null;
     if (newStep || !state.instructions) state.instructions = reply.reply;
     updateReference(reply.reference, newStep);
     state.epoch += 1;
@@ -254,6 +256,7 @@ byId("reset").addEventListener("click", () => {
   state.messages = [];
   state.instructions = "";
   state.checks = [];
+  state.previousReview = null;
   updateReference([]);
   state.epoch += 1;
   checkedEditorPatch = null;

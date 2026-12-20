@@ -81,6 +81,8 @@ the current patch. **Reference patch** below the checks shows the boxes and
 cords for the current step. Use its canvas menu to look inside a subpatch.
 The lesson keeps the original goal, current instructions, live patch, and
 recent messages in Qwen's context as the chat grows.
+Qwen also receives whether the patch changed and which checks changed since
+its previous successful review.
 
 Use Browser Pd's **File → Open** and **File → Save** to work with `.pd` files.
 To start with a particular file, pass `--patch filename.pd` and, if needed,
