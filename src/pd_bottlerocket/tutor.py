@@ -92,6 +92,9 @@ bang, toggle, slider, or subpatch. Use the labels tgl, bng, hsl, or Number
 for those controls when you do not need to check a specific label.
 For example: {"source":"pd drumbeat","source_kind":"subpatch"} and
 {"canvas":["drumbeat"],"source":"tgl","source_kind":"toggle","target":"metro 125"}.
+For fixed note values sent on a bang, choose Put → Message. Mark the text as
+kind message on the box check and on every cord check that names that message.
+For example: {"source":"sel 0 1","outlet":0,"target":"36","target_kind":"message"}.
 In the reply, describe ports as left/right or count from one.
 Do not create or write a patch. Do not claim a behavior has been tested without
 evidence. Preserve the current checks if the learner is still fixing this step."""

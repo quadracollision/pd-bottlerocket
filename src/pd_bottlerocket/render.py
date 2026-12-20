@@ -74,10 +74,15 @@ def _svg_node(
     right, bottom = box.right, box.bottom
 
     if node.kind == "message":
-        points = f"{x},{y} {right-9},{y} {right},{y+9} {right},{bottom} {x},{bottom}"
+        corner = min(h / 4, 10)
+        points = (
+            f"{x},{y} {right},{y} {right-corner},{y+corner} "
+            f"{right-corner},{bottom-corner} {right},{bottom} {x},{bottom}"
+        )
         parts.append(f'<polygon points="{points}" class="shape"/>')
     elif node.kind == "number":
-        points = f"{x},{y} {right-9},{y} {right},{y+h/2} {right-9},{bottom} {x},{bottom}"
+        corner = min(h / 4, 10)
+        points = f"{x},{y} {right-corner},{y} {right},{y+corner} {right},{bottom} {x},{bottom}"
         parts.append(f'<polygon points="{points}" class="shape"/>')
     else:
         parts.append(
@@ -362,9 +367,9 @@ def _svg_canvas(spec: PatchSpec, layout: PatchLayout, canvas_id: str) -> str:
 {_svg_text(layout.headings)}
 <g aria-label="Legend" transform="translate(30 {legend_y})">
   <rect x="0" y="0" width="22" height="15" rx="2" class="shape key-object"/><text x="31" y="12" class="legend-label">Object (⌘1)</text>
-  <polygon points="145,0 161,0 166,5 166,15 145,15" class="shape key-message"/><text x="175" y="12" class="legend-label">Message (⌘2)</text>
+  <polygon points="145,0 166,0 162,4 162,11 166,15 145,15" class="shape key-message"/><text x="175" y="12" class="legend-label">Message (⌘2)</text>
   <rect x="307" y="0" width="16" height="15" rx="2" class="shape key-gui"/><text x="332" y="12" class="legend-label">Toggle, bang or slider (Put menu)</text>
-  <polygon points="579,0 595,0 600,7 595,15 579,15" class="shape key-number"/><text x="609" y="12" class="legend-label">Number (⌘3)</text>
+  <polygon points="579,0 596,0 600,4 600,15 579,15" class="shape key-number"/><text x="609" y="12" class="legend-label">Number (⌘3)</text>
   <line x1="0" y1="34" x2="28" y2="34" class="wire control-wire"/><text x="37" y="38" class="legend-label">Control / messages</text>
   <line x1="208" y1="34" x2="236" y2="34" class="wire signal-wire"/><text x="245" y="38" class="legend-label">Audio signal (~)</text>
   <text x="400" y="38" class="legend-label">Hover a cord for outlet → inlet</text>

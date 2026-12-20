@@ -190,15 +190,19 @@ def _wiring_errors(path: tuple[str, ...], canvas: Canvas) -> list[str]:
     return errors
 
 
+def _check_box_label(label: str, kind: LessonBoxKind | None) -> str:
+    if is_number_box_check(label, kind):
+        return "Number box"
+    if kind == "message":
+        return f"Message “{label}”"
+    return f"[{label}]"
+
+
 def _check_step(check: LessonCheck, matches: list[Canvas]) -> dict:
     prefix = f"{' / '.join(check.canvas)} · " if check.canvas else ""
-    source_is_number = is_number_box_check(check.source, check.source_kind)
-    source_label = "Number box" if source_is_number else f"[{check.source}]"
-    label = prefix + source_label
-    target_is_number = False
+    label = prefix + _check_box_label(check.source, check.source_kind)
     if check.target is not None:
-        target_is_number = is_number_box_check(check.target, check.target_kind)
-        target_label = "Number box" if target_is_number else f"[{check.target}]"
+        target_label = _check_box_label(check.target, check.target_kind)
         label += f" outlet {check.outlet + 1} → {target_label} inlet {check.inlet + 1}"
     if check.absent:
         label = f"Remove {label}"
@@ -211,7 +215,9 @@ def _check_step(check: LessonCheck, matches: list[Canvas]) -> dict:
     if check.target is None:
         passed = bool(sources)
         detail = "Box found" if passed else "Box could not be created" if found_sources else "Box not found"
-        if source_is_number and not found_sources:
+        if not found_sources and check.source_kind == "message":
+            detail = f"Choose Put → Message and enter “{check.source}”."
+        elif not found_sources and is_number_box_check(check.source, check.source_kind):
             detail = f"Choose {NUMBER_BOX_MENU} to add the Number box."
     else:
         found_targets = {i for i, box in enumerate(canvas.boxes) if _matches_box(box, check.target, check.target_kind)}
@@ -229,7 +235,8 @@ def _check_step(check: LessonCheck, matches: list[Canvas]) -> dict:
             detail = f"Found {ports} instead"
         elif (found_sources and not sources) or (found_targets and not targets):
             detail = "A box in this connection could not be created"
-        elif (source_is_number and not sources) or (target_is_number and not targets):
+        elif ((not sources and is_number_box_check(check.source, check.source_kind)) or
+              (not targets and is_number_box_check(check.target, check.target_kind))):
             detail = f"Choose {NUMBER_BOX_MENU}, then connect the cord."
         else:
             detail = "Cord not found"

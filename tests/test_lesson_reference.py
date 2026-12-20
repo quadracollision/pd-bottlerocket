@@ -39,6 +39,32 @@ def test_box_kind_is_shared_by_the_reference_and_checker():
     assert right["checks"][0]["passed"]
 
 
+def test_reference_message_has_pd_notch_and_numeric_message_check_keeps_its_kind():
+    checks = [
+        LessonCheck(source="36", source_kind="message"),
+        LessonCheck(source="sel 0 1", target="39", target_kind="message", outlet=1),
+        LessonCheck(source="Number", source_kind="number"),
+    ]
+    [preview] = lesson_reference(checks)
+    svg = ET.fromstring(preview["svg"])
+
+    def shape(kind: str, label: str) -> list[tuple[float, float]]:
+        polygon = svg.find(f".//{{*}}g[@data-pd-kind='{kind}'][@data-pd-label='{label}']/{{*}}polygon")
+        return [tuple(map(float, point.split(","))) for point in polygon.get("points").split()]
+
+    for label in ("36", "39"):
+        message = shape("message", label)
+        assert message[1][0] == message[4][0] > message[2][0] == message[3][0]
+    number = shape("number", "Number")
+    assert number[1][0] < number[2][0] == number[3][0]
+
+    patch = "#N canvas 0 0 400 250 12;\n#X obj 30 30 sel 0 1;\n"
+    patch += "#X msg 30 90 36;\n#X msg 130 90 39;\n#X floatatom 30 130 5 0 0 0 - - - 0;\n#X connect 0 1 2 0;\n"
+    result = check_patch_snapshot(patch, "test.pd", checks)
+    assert all(check["passed"] for check in result["checks"])
+    assert result["checks"][0]["label"] == "Message “36”"
+
+
 def test_number_box_reference_shows_put_menu_name_and_checks_real_box():
     checks = [
         LessonCheck(source="floatatom", source_kind="number"),
