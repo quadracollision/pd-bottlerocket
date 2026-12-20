@@ -5,14 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="tutor-token" content="__TUTOR_TOKEN__">
   <title>pd-bottlerocket</title>
-  <link rel="stylesheet" href="/tutor.css">
-  <script src="/tutor.js" defer></script>
+  <link rel="stylesheet" href="./tutor.css">
+  <script src="./tutor.js" defer></script>
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-content">
       <h1>pd-bottlerocket</h1>
-      <button id="chat-toggle" type="button" aria-controls="lesson-chat" aria-expanded="true">Lesson chat</button>
+      <div class="chat-actions">
+        <button id="settings-open" type="button" aria-haspopup="dialog">Settings</button>
+        <button id="chat-toggle" type="button" aria-controls="lesson-chat" aria-expanded="true">Lesson chat</button>
+      </div>
     </div>
   </header>
   <main>
@@ -20,7 +23,7 @@
       <div class="pane-header"><h2 id="checker-title">Patch check</h2><span id="watch-status" class="status">Waiting for Browser Pd</span></div>
       <div id="check-result" class="check-result" aria-live="polite"></div>
       <footer class="checker-actions">
-        <button id="review" class="text-button" type="button" disabled>Ask Qwen to review</button>
+        <button id="review" class="text-button" type="button" disabled>Ask agent to review</button>
       </footer>
       <details id="lesson-reference" class="lesson-reference" hidden>
         <summary>Reference patch</summary>
@@ -57,13 +60,39 @@
       </div>
     </div>
     <div id="conversation" class="conversation" aria-live="polite">
-      <p id="welcome">Ask Qwen for a step, then build it in Pd.</p>
+      <p id="welcome">Ask for a step, then build it in Pd.</p>
     </div>
     <form id="prompt-form" class="composer">
-      <label class="visually-hidden" for="prompt">Ask Qwen about this patch</label>
-      <textarea id="prompt" rows="2" maxlength="5000" placeholder="Ask Qwen about this patch…" required></textarea>
+      <label class="visually-hidden" for="prompt">Ask about this patch</label>
+      <textarea id="prompt" rows="2" maxlength="5000" placeholder="Ask about this patch…" required></textarea>
       <button id="send" type="submit">Send</button>
     </form>
   </section>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <div class="pane-header">
+      <h2 id="settings-title">Settings</h2>
+      <button id="settings-close" type="button" aria-label="Close settings">×</button>
+    </div>
+    <label class="settings-field" for="theme">Appearance
+      <select id="theme"><option value="light">Light</option><option value="dark">Dark</option></select>
+    </label>
+    <form id="connection-form" hidden>
+      <h3>Agent connection</h3>
+      <p>Start the connector with your chosen agent, then enter the port and code it prints.
+        <a href="https://github.com/quadracollision/pd-bottlerocket#web-tutor">Setup instructions</a>
+      </p>
+      <label class="settings-field" for="connector-port">Local port
+        <input type="number" id="connector-port" min="1" max="65535" value="8765" required>
+      </label>
+      <label class="settings-field" for="connector-code">Connector code
+        <input type="password" id="connector-code" autocomplete="off" required>
+      </label>
+      <div class="chat-actions">
+        <button id="connect" type="submit">Connect</button>
+        <button id="disconnect" type="button" hidden>Disconnect</button>
+      </div>
+      <p id="connection-status" role="status"></p>
+    </form>
+  </dialog>
 </body>
 </html>

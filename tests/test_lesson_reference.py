@@ -7,7 +7,7 @@ from pd_bottlerocket.lesson_reference import lesson_reference
 from pd_bottlerocket.patch_checker import LessonCheck, UnresolvedBox, check_patch_snapshot
 from pd_bottlerocket.pd_help import read_pd_help
 from pd_bottlerocket.tutor import (
-    LocalQwen, TalkRequest, TutorReply, _lesson_messages, _lesson_problem, _parse_tutor_reply,
+    EndpointTutor, TalkRequest, TutorReply, _lesson_messages, _lesson_problem, _parse_tutor_reply,
 )
 
 
@@ -161,7 +161,7 @@ def test_tutor_rejects_external_objects_and_false_pass_claims():
 
 
 def test_tutor_retries_a_step_that_uses_an_external_counter(monkeypatch):
-    tutor = LocalQwen("http://127.0.0.1:8000/v1", "qwen-test", None)
+    tutor = EndpointTutor("http://127.0.0.1:8000/v1", "qwen-test", None)
     request = TalkRequest(
         path="acid.pd",
         patch_text="#N canvas 0 0 400 250 12;\n#X obj 30 100 metro 125;\n",
@@ -198,7 +198,7 @@ def test_tutor_retries_a_step_that_uses_an_external_counter(monkeypatch):
 
 @pytest.mark.parametrize(("finish_reason", "content"), [("length", None), ("length", '{"reply":'), ("stop", "  ")])
 def test_tutor_retries_missing_or_truncated_qwen_output(monkeypatch, finish_reason, content):
-    tutor = LocalQwen("http://127.0.0.1:8000/v1", "qwen-test", None)
+    tutor = EndpointTutor("http://127.0.0.1:8000/v1", "qwen-test", None)
     request = TalkRequest(
         path="acid.pd",
         patch_text="#N canvas 0 0 400 250 12;\n#X obj 30 100 metro 125;\n",
@@ -224,7 +224,7 @@ def test_tutor_retries_missing_or_truncated_qwen_output(monkeypatch, finish_reas
 
 
 def test_tutor_reports_the_token_limit_if_retry_is_also_truncated(monkeypatch):
-    tutor = LocalQwen("http://127.0.0.1:8000/v1", "qwen-test", None)
+    tutor = EndpointTutor("http://127.0.0.1:8000/v1", "qwen-test", None)
     request = TalkRequest(messages=[{"role": "user", "content": "check"}])
     calls = []
 
@@ -261,7 +261,7 @@ def test_compacted_conversation_keeps_the_goal_instructions_and_exact_checks():
 
 
 def test_qwen_gets_patch_changes_since_its_previous_review(monkeypatch):
-    tutor = LocalQwen("http://127.0.0.1:8000/v1", "qwen-test", None)
+    tutor = EndpointTutor("http://127.0.0.1:8000/v1", "qwen-test", None)
     blank_clock = "#N canvas 0 0 400 250 12;\n#X obj 30 40 tgl;\n#X obj 30 100 metro 125;\n"
     wired_clock = blank_clock + "#X connect 0 0 1 0;\n"
     request = TalkRequest(

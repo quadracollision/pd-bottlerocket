@@ -12,14 +12,13 @@ from pathlib import Path
 import re
 import secrets
 from time import perf_counter
-from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, unquote, urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 import webbrowser
 
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
+from .agent_backends import CommandBackend, EndpointBackend
 from .lesson_reference import lesson_reference
 from .models import VANILLA_OBJECTS, VANILLA_REPLACEMENTS
 from .patch_checker import LessonCheck, UnresolvedBox, check_patch_snapshot, saved_patch_path
@@ -27,6 +26,9 @@ from .pd_help import help_directories, read_pd_help
 from .performance import record_tutor_reply
 from .render import output_directory
 from .server import mcp
+
+HOSTED_TUTOR = "https://quadracollision.github.io/pd-bottlerocket/"
+HOSTED_API = frozenset({"/api/session", "/api/check", "/api/talk", "/api/pd-help"})
 
 
 TUTOR_PROMPT = """You are a patient Pure Data Vanilla tutor. The learner builds their own
@@ -89,41 +91,12 @@ In the reply, describe ports as left/right or count from one.
 Do not create or write a patch. Do not claim a behavior has been tested without
 evidence. Preserve the current checks if the learner is still fixing this step."""
 
-PREFERRED_QWEN_MODEL = "Qwen4-35B-A3B-oQ4h-mtp"
 EDITOR_TYPES = {
     ".html": "text/html", ".mjs": "text/javascript", ".css": "text/css",
     ".pd": "text/plain", ".wav": "audio/wav", ".json": "application/json",
     ".ttf": "font/ttf", ".wasm": "application/wasm", ".txt": "text/plain",
 }
-EDITOR_ADAPTER = b"""
-import { connectTutor } from './tutor-bridge.mjs';
 
-async function tutorUnresolvedBoxes() {
-  const unresolved = [];
-  const paths = [[]];
-  for (let index = 0; index < paths.length; index++) {
-    const canvas = paths[index];
-    const snapshot = canvas.length ? await audio.command('snapshot', canvas) : rootWindow.view.snapshot;
-    for (const node of snapshot.nodes) {
-      if (node.name === 'text' && node.type === 1 && node.text?.trim()) {
-        unresolved.push({ canvas, index: node.id });
-        if (unresolved.length === 300) return unresolved;
-      }
-      if (node.subpatch && !node.abstraction && canvas.length < 64) paths.push([...canvas, node.id]);
-    }
-  }
-  return unresolved;
-}
-
-connectTutor(
-  () => current && !busy ? { name: current, text: sourceText(files.get(current)), session } : null,
-  ({ name, text, editable }) => run(async () => {
-    await open(name, new Map([[name, text]]));
-    setEditing(editable);
-  }),
-  tutorUnresolvedBoxes,
-);
-"""
 
 
 class TutorMessage(BaseModel):
@@ -209,9 +182,9 @@ def _parse_tutor_reply(content: str, previous_checks: list[LessonCheck]) -> Tuto
         except ValueError:
             return TutorReply(reply=data["reply"][:5000], checks=previous_checks[:8])
     if not content:
-        raise RuntimeError("Qwen returned no lesson text. Try again.")
+        raise RuntimeError("The agent returned no lesson text. Try again.")
     if cleaned.startswith(("{\"reply\"", "{\"checks\"")):
-        raise RuntimeError("Qwen returned an incomplete lesson. Send your prompt again.")
+        raise RuntimeError("The agent returned an incomplete lesson. Send your prompt again.")
     return TutorReply(reply=content[:5000], checks=previous_checks[:8])
 
 
@@ -323,52 +296,8 @@ def _lesson_messages(request: TalkRequest, evidence: dict) -> list[dict[str, str
     ]
 
 
-class _NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-class LocalQwen:
-    def __init__(self, base_url: str, model: str | None, api_key: str | None):
-        parsed = urlsplit(base_url)
-        if (parsed.scheme not in {"http", "https"} or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
-                or parsed.username or parsed.password or parsed.query or parsed.fragment):
-            raise ValueError("The tutor needs a loopback Qwen endpoint such as http://127.0.0.1:8000/v1.")
-        self.base_url = base_url.rstrip("/")
-        self.model = model
-        self.api_key = api_key
-
-    def _request(self, path: str, body: dict | None = None) -> dict:
-        headers = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
-        request = Request(
-            f"{self.base_url}/{path}", headers=headers,
-            data=json.dumps(body).encode() if body is not None else None,
-        )
-        try:
-            with build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=600) as response:
-                return json.load(response)
-        except HTTPError as exc:
-            raise RuntimeError(
-                f"Local Qwen rejected the request (HTTP {exc.code}). "
-                "Check the loaded model and the local API key."
-            ) from exc
-        except (URLError, TimeoutError) as exc:
-            raise RuntimeError(f"Could not reach local Qwen at {self.base_url}. {exc}") from exc
-
-    def _model_name(self) -> str:
-        if self.model:
-            return self.model
-        available = [str(model["id"]) for model in self._request("models").get("data", [])]
-        if PREFERRED_QWEN_MODEL in available:
-            return PREFERRED_QWEN_MODEL
-        qwen = next((model for model in available if "qwen4" in model.lower()), None)
-        if qwen is None:
-            qwen = next((model for model in available if "qwen" in model.lower()), None)
-        if qwen is None:
-            raise RuntimeError("No Qwen model is listed by the local server. Start Qwen or set PD_TUTOR_MODEL.")
-        return qwen
+class LessonTutor:
+    label: str
 
     def teach(self, request: TalkRequest, last_probe: dict | None = None) -> TutorReply:
         evidence: dict = {"note": "No saved patch selected yet."}
@@ -406,7 +335,7 @@ class LocalQwen:
         for _ in range(2):
             start = perf_counter()
             response = self._request("chat/completions", {
-                "model": model, "messages": messages, "temperature": 0.3,
+                "model": model, "messages": messages,
                 "stream": False, **response_options,
             })
             record_tutor_reply(model, response, round((perf_counter() - start) * 1000, 2))
@@ -416,39 +345,61 @@ class LocalQwen:
             exhausted = choice.get("finish_reason") == "length"
             try:
                 if exhausted:
-                    raise RuntimeError("Qwen reached its response token limit before completing the lesson.")
+                    raise RuntimeError("The agent reached its response token limit before completing the lesson.")
                 if not isinstance(content, str) or not content.strip():
-                    raise RuntimeError("Qwen did not return any visible lesson text.")
+                    raise RuntimeError("The agent did not return any visible lesson text.")
                 reply = _parse_tutor_reply(content.strip(), request.checks)
             except RuntimeError as exc:
                 problem = str(exc)
-                response_options["chat_template_kwargs"] = {"enable_thinking": False}
+                if getattr(self, "local_endpoint", False) and "qwen" in model.lower():
+                    response_options["chat_template_kwargs"] = {"enable_thinking": False}
                 messages.append({"role": "user", "content": "Answer my last request directly as one JSON object."})
             else:
                 problem = _lesson_problem(reply, request, evidence)
                 if problem is None:
                     return reply.model_copy(update={"reviewed_patch": reviewed_patch})
                 messages.append({"role": "user", "content": f"Revise the lesson as one JSON object. {problem}"})
-        raise RuntimeError(f"Qwen couldn't provide a usable lesson step. {problem}")
+        raise RuntimeError(f"The agent couldn't provide a usable lesson step. {problem}")
+
+
+class EndpointTutor(EndpointBackend, LessonTutor):
+    """OpenAI-compatible lesson endpoint, including existing Qwen configurations."""
+
+
+class AgentTutor(CommandBackend, LessonTutor):
+    """Lesson tutor using a locally installed agent command."""
 
 
 class TutorServer(ThreadingHTTPServer):
-    def __init__(self, port: int, qwen: LocalQwen, patch: str = "", editor: Path | None = None):
+    def __init__(
+        self, port: int, agent: LessonTutor, patch: str = "", editor: Path | None = None,
+        web_origin: str | None = None,
+    ):
         super().__init__(("127.0.0.1", port), TutorHandler)
-        self.qwen = qwen
+        self.agent = agent
         self.patch = patch
         self.editor = editor
         self.help_directories = help_directories(editor)
         self.last_probe: dict | None = None
         self.token = secrets.token_urlsafe(24)
         self.host = f"127.0.0.1:{self.server_port}"
+        self.web_origin = web_origin
 
 
 class TutorHandler(BaseHTTPRequestHandler):
     server: TutorServer
 
+    def _hosted_request(self) -> bool:
+        return bool(self.server.web_origin and self.headers.get("Origin") == self.server.web_origin)
+
+    def _cors(self) -> None:
+        if self._hosted_request() and urlsplit(self.path).path in HOSTED_API:
+            self.send_header("Access-Control-Allow-Origin", self.server.web_origin)
+            self.send_header("Vary", "Origin")
+
     def _send(self, code: int, body: bytes, mime: str, *, editor: bool = False) -> None:
         self.send_response(code)
+        self._cors()
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -469,10 +420,29 @@ class TutorHandler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != self.server.host:
             self._json(403, {"error": "Use the local tutor address printed by the launcher."})
             return False
-        if self.path.startswith("/api/") and self.headers.get("X-Tutor-Token") != self.server.token:
-            self._json(403, {"error": "Reload the tutor page first."})
+        path = urlsplit(self.path).path
+        origin = self.headers.get("Origin")
+        if origin and origin != f"http://{self.server.host}" and not (self._hosted_request() and path in HOSTED_API):
+            self._json(403, {"error": "This origin is not allowed to use the tutor connector."})
             return False
+        if path.startswith("/api/"):
+            supplied = self.headers.get("X-Tutor-Token", "").encode()
+            if not secrets.compare_digest(supplied, self.server.token.encode()):
+                self._json(403, {"error": "Check the connector code or reload the local tutor."})
+                return False
         return True
+
+    def do_OPTIONS(self):
+        if (self.headers.get("Host") != self.server.host or not self._hosted_request()
+                or urlsplit(self.path).path not in HOSTED_API):
+            self._json(403, {"error": "This origin is not allowed to use the tutor connector."})
+            return
+        self.send_response(204)
+        self._cors()
+        self.send_header("Access-Control-Allow-Methods", "GET, POST")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Tutor-Token")
+        self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.end_headers()
 
     def do_GET(self):
         if not self._trusted_request():
@@ -492,11 +462,15 @@ class TutorHandler(BaseHTTPRequestHandler):
         elif url.path.startswith("/editor/") and self.server.editor is not None:
             self._send_editor(url.path.removeprefix("/editor/"))
         elif url.path == "/api/session":
+            if self._hosted_request():
+                self._json(200, {"agent": self.server.agent.label})
+                return
             root = output_directory().expanduser().resolve()
             self._json(200, {
                 "workspace": str(root), "patch": self.server.patch,
                 "files": sorted(p.name for p in root.glob("*.pd") if p.is_file())[:150],
                 "editor": self.server.editor is not None,
+                "agent": self.server.agent.label,
             })
         elif url.path == "/api/editor-open" and self.server.editor is not None:
             try:
@@ -539,7 +513,7 @@ class TutorHandler(BaseHTTPRequestHandler):
             return
         body = path.read_bytes()
         if path == root / "app.mjs":
-            body += EDITOR_ADAPTER
+            body += b"\n" + files("pd_bottlerocket").joinpath("tutor_ui", "editor-adapter.mjs").read_bytes()
         self._send(200, body, mime, editor=True)
 
     def do_POST(self):
@@ -547,18 +521,23 @@ class TutorHandler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            limit = 2_400_000 if self.server.editor is not None else 160_000
+            hosted = self._hosted_request()
+            limit = 2_400_000 if self.server.editor is not None or hosted else 160_000
             if not 0 < length <= limit:
                 raise ValueError("Invalid tutor request size.")
             data = self.rfile.read(length)
             if self.path == "/api/check":
                 request = CheckRequest.model_validate_json(data)
+                if hosted and (request.patch_text is None or request.runtime or request.audio):
+                    raise ValueError("The hosted tutor checks the live browser canvas.")
                 result = _read_check(request)
                 if request.runtime or request.audio:
                     self.server.last_probe = result
             elif self.path == "/api/talk":
                 request = TalkRequest.model_validate_json(data)
-                reply = self.server.qwen.teach(request, self.server.last_probe)
+                if hosted and request.path and request.patch_text is None:
+                    raise ValueError("The hosted tutor can only review the live browser canvas.")
+                reply = self.server.agent.teach(request, None if hosted else self.server.last_probe)
                 result = {**reply.model_dump(), "reference": lesson_reference(reply.checks)}
             else:
                 self._json(404, {"error": "Page not found."})
@@ -589,21 +568,49 @@ def main() -> None:
     parser.add_argument("--pd-js", type=Path, help="Local pd-js checkout with a built web/engine/pd.mjs")
     parser.add_argument("--port", type=int, default=0, help="Local browser port (default: choose a free port)")
     parser.add_argument("--no-browser", action="store_true", help="Print the URL without opening a browser")
+    parser.add_argument("--web", action="store_true", help="Connect the hosted Bottlerocket page to this computer")
+    parser.add_argument("--web-origin", help="Allow the HTTPS origin of a self-hosted Bottlerocket page")
+    parser.add_argument("--backend", choices=("openai", "claude-code", "codex", "command"), default="openai")
+    parser.add_argument("--endpoint", help="OpenAI-compatible base URL, including /v1 when required")
+    parser.add_argument("--model", help="Model ID for the selected backend")
+    parser.add_argument("--allow-cloud", action="store_true", help="Allow an explicitly configured HTTPS model endpoint")
+    parser.add_argument("--command", help="Agent executable path, required for the command backend")
+    parser.add_argument("--command-arg", action="append", default=[], help="Argument for the command backend, repeatable")
     args = parser.parse_args()
     editor = (args.pd_js.expanduser() / "web").resolve() if args.pd_js else None
     if editor is not None and not (editor / "engine" / "pd.mjs").is_file():
         parser.error("Build the pd-js checkout before using --pd-js.")
     os.environ["PD_DIAGRAM_OUTPUT_DIR"] = str(args.workspace.expanduser().resolve())
-    url = os.environ.get("PD_TUTOR_QWEN_URL", "http://127.0.0.1:8000/v1")
-    api_key = os.environ.get("PD_TUTOR_API_KEY")
-    if api_key is None and url.rstrip("/") == "http://127.0.0.1:8000/v1":
-        api_key = _omlx_api_key()
-    qwen = LocalQwen(url, os.environ.get("PD_TUTOR_MODEL"), api_key)
-    with TutorServer(args.port, qwen, args.patch, editor) as server:
+    web = args.web or bool(args.web_origin)
+    web_origin = args.web_origin or (HOSTED_TUTOR.split("/pd-bottlerocket/")[0] if web else None)
+    if web_origin:
+        parsed = urlsplit(web_origin)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.path not in ("", "/") or parsed.username or parsed.password or parsed.query or parsed.fragment:
+            parser.error("--web-origin must be an HTTPS origin without a path")
+        web_origin = web_origin.rstrip("/")
+    model = args.model or os.environ.get("PD_TUTOR_MODEL")
+    try:
+        if args.backend == "openai":
+            url = args.endpoint or os.environ.get("PD_TUTOR_URL") or os.environ.get("PD_TUTOR_QWEN_URL", "http://127.0.0.1:8000/v1")
+            api_key = os.environ.get("PD_TUTOR_API_KEY")
+            if api_key is None and url.rstrip("/") == "http://127.0.0.1:8000/v1":
+                api_key = _omlx_api_key()
+            agent = EndpointTutor(url, model, api_key, allow_cloud=args.allow_cloud)
+        else:
+            agent = AgentTutor(args.backend, model, args.command, args.command_arg)
+    except ValueError as exc:
+        parser.error(str(exc))
+    port = args.port or (8765 if web else 0)
+    with TutorServer(port, agent, args.patch, editor, web_origin) as server:
         local_url = f"http://{server.host}/"
-        print(f"pd-bottlerocket is running at {local_url}", flush=True)
+        if web:
+            site = HOSTED_TUTOR if args.web_origin is None else web_origin + "/"
+            print(f"pd-bottlerocket is running at {local_url}\nOpen {site} and enter this connector code: {server.token}", flush=True)
+        else:
+            site = local_url
+            print(f"pd-bottlerocket is running at {local_url}", flush=True)
         if not args.no_browser:
-            webbrowser.open(local_url)
+            webbrowser.open(site)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

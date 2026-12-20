@@ -2,6 +2,7 @@
 
 const byId = id => document.getElementById(id);
 const token = document.querySelector('meta[name="tutor-token"]').content;
+const hosted = token === "__TUTOR_TOKEN__";
 const conversation = byId("conversation");
 const originalWelcome = byId("welcome").cloneNode(true);
 const referencePanel = byId("lesson-reference");
@@ -22,14 +23,93 @@ const state = {messages: [], instructions: "", checks: [], previousReview: null,
 let editorPatch = null;
 let checkedEditorPatch = null;
 let initialPatch = "";
+let connector = hosted ? null : {base: "", token};
+let agentLabel = "Agent";
 
 function selection() {
   return editorPatch ? {path: editorPatch.name, patch_text: editorPatch.text, unresolved: editorPatch.unresolved} : {};
 }
 
 function adjustButtons() {
-  byId("review").disabled = !editorPatch || state.talk;
+  byId("review").disabled = !connector || !editorPatch || state.talk;
+  byId("send").disabled = !connector || state.talk;
 }
+
+const settings = byId("settings");
+const themeChoice = byId("theme");
+const connectionStatus = byId("connection-status");
+byId("settings-open").addEventListener("click", () => settings.showModal());
+byId("settings-close").addEventListener("click", () => settings.close());
+
+function setTheme(value) {
+  document.documentElement.dataset.theme = value;
+  themeChoice.value = value;
+}
+
+try {
+  setTheme(localStorage.getItem("pd-bottlerocket-theme") === "dark" ? "dark" : "light");
+} catch {
+  setTheme("light");
+}
+themeChoice.addEventListener("change", () => {
+  setTheme(themeChoice.value);
+  try {
+    localStorage.setItem("pd-bottlerocket-theme", themeChoice.value);
+  } catch {
+    // The setting still applies in this tab when storage is unavailable.
+  }
+});
+
+function useAgent(label) {
+  agentLabel = label || "Agent";
+  const buttonLabel = agentLabel.length <= 18 && agentLabel !== "Agent" ? agentLabel : "agent";
+  byId("review").textContent = `Ask ${buttonLabel} to review`;
+}
+
+byId("connection-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (state.talk) {
+    connectionStatus.textContent = "Wait for the current reply before changing agents.";
+    return;
+  }
+  const port = byId("connector-port").valueAsNumber;
+  const code = byId("connector-code");
+  const candidate = {base: `http://127.0.0.1:${port}`, token: code.value.trim()};
+  byId("connect").disabled = true;
+  connectionStatus.textContent = "Connecting…";
+  try {
+    const session = await api("/api/session", undefined, candidate);
+    connector = candidate;
+    useAgent(session.agent);
+    code.value = "";
+    connectionStatus.textContent = `Connected to ${agentLabel}.`;
+    byId("disconnect").hidden = false;
+    state.epoch += 1;
+    checkedEditorPatch = null;
+    adjustButtons();
+    checkPatch();
+  } catch (error) {
+    connectionStatus.textContent = error instanceof TypeError
+      ? "Could not reach the connector. Check the port and allow local network access if your browser asks."
+      : error.message;
+  } finally {
+    byId("connect").disabled = false;
+  }
+});
+
+byId("disconnect").addEventListener("click", () => {
+  if (state.talk) {
+    connectionStatus.textContent = "Wait for the current reply before disconnecting.";
+    return;
+  }
+  connector = null;
+  state.epoch += 1;
+  useAgent("Agent");
+  byId("disconnect").hidden = true;
+  connectionStatus.textContent = "Disconnected.";
+  watchStatus("Connect an agent in Settings");
+  adjustButtons();
+});
 
 function positionChat(left, top) {
   const maxLeft = Math.max(8, window.innerWidth - chat.offsetWidth - 8);
@@ -77,14 +157,16 @@ window.addEventListener("resize", () => {
   positionChat(bounds.left, bounds.top);
 });
 
-async function api(path, body) {
-  const options = {headers: {"X-Tutor-Token": token}};
+async function api(path, body, connection = connector) {
+  if (!connection) throw new Error("Connect an agent in Settings.");
+  const options = {headers: {"X-Tutor-Token": connection.token}, credentials: "omit", redirect: "error"};
+  if (connection.base) options.targetAddressSpace = "loopback";
   if (body !== undefined) {
     options.method = "POST";
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
   }
-  const response = await fetch(path, options);
+  const response = await fetch(connection.base + path, options);
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "The tutor request failed.");
   return data;
@@ -136,7 +218,7 @@ function showResult(result) {
 }
 
 async function checkPatch() {
-  if (!editorPatch || state.checking) return;
+  if (!connector || !editorPatch || state.checking) return;
   const snapshot = editorPatch;
   state.checking = true;
   const epoch = state.epoch;
@@ -166,6 +248,7 @@ function addMessage(role, text) {
   conversation.querySelector("#welcome")?.remove();
   const article = document.createElement("article");
   article.className = "message " + role;
+  if (role === "assistant") article.dataset.agent = agentLabel;
   article.textContent = text;
   conversation.append(article);
   conversation.scrollTop = conversation.scrollHeight;
@@ -271,7 +354,7 @@ function updateReference(canvases, newStep = false) {
 byId("reference-canvas").addEventListener("change", showReferenceCanvas);
 
 async function ask(text, review = false) {
-  if (!text || state.talk) return;
+  if (!text || state.talk || !connector) return;
   const prompt = byId("prompt");
   state.talk = true;
   byId("send").disabled = true;
@@ -280,7 +363,7 @@ async function ask(text, review = false) {
   prompt.value = "";
   addMessage("user", text);
   state.messages.push({role: "user", content: text});
-  const pending = addMessage("assistant", "Qwen is thinking…");
+  const pending = addMessage("assistant", `${agentLabel} is thinking…`);
   try {
     const reply = await api("/api/talk", {
       ...selection(),
@@ -308,7 +391,6 @@ async function ask(text, review = false) {
     if (!prompt.value) prompt.value = text;
   } finally {
     state.talk = false;
-    byId("send").disabled = false;
     adjustButtons();
     byId("reset").disabled = false;
     if (!chat.hidden) {
@@ -376,15 +458,27 @@ async function loadInitialPatch(path) {
   );
 }
 
-api("/api/session").then(session => {
-  if (session.editor) {
-    initialPatch = session.patch;
-    document.body.classList.add("with-editor");
-    byId("editor-pane").hidden = false;
-    editorFrame.src = "/editor/";
-  } else {
-    watchStatus("Browser Pd unavailable");
-  }
-}).catch(error => {
-  watchStatus(error.message, "bad");
-});
+function mountEditor() {
+  document.body.classList.add("with-editor");
+  byId("editor-pane").hidden = false;
+  editorFrame.src = "./editor/";
+}
+
+if (hosted) {
+  byId("connection-form").hidden = false;
+  adjustButtons();
+  watchStatus("Connect an agent in Settings");
+  mountEditor();
+} else {
+  api("/api/session").then(session => {
+    useAgent(session.agent);
+    if (session.editor) {
+      initialPatch = session.patch;
+      mountEditor();
+    } else {
+      watchStatus("Browser Pd unavailable");
+    }
+  }).catch(error => {
+    watchStatus(error.message, "bad");
+  });
+}

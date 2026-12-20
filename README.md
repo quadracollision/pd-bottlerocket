@@ -97,6 +97,41 @@ The tutor uses the local oMLX endpoint at `http://127.0.0.1:8000/v1` by default.
 local OpenAI-compatible setup.
 The local model server sets the tutor's output token limit.
 
+## Web tutor
+
+Open [Bottlerocket](https://quadracollision.github.io/pd-bottlerocket/) to use
+Browser Pd. To enable lesson chat and patch checks, run a connector on your
+computer. In **Settings**, enter the local port and connector code printed
+by the command. Settings also has **Light** and **Dark** appearance options.
+If your browser asks for local network access, allow it for Bottlerocket.
+
+From a Bottlerocket checkout, run `uv sync` once. Then choose an agent:
+
+```sh
+# Local OpenAI-compatible endpoint, such as oMLX or Ollama
+uv run pd-bottlerocket --web --endpoint http://127.0.0.1:11434/v1 --model your-model
+
+# Cloud OpenAI-compatible endpoint, using PD_TUTOR_API_KEY from your environment
+uv run pd-bottlerocket --web --allow-cloud --endpoint https://api.deepseek.com --model deepseek-flash
+
+# Use the login from your installed CLI
+uv run pd-bottlerocket --web --backend claude-code
+uv run pd-bottlerocket --web --backend codex
+```
+
+For another agent, use `--backend command --command /path/to/agent`, adding
+`--command-arg` for any arguments. The program receives `{"messages":[…]}`
+as JSON on stdin and writes the tutor's lesson JSON to stdout. Run
+`uv run pd-bottlerocket --help` for all options.
+
+The hosted page runs the editor in your browser. Your connector runs patch
+checks and sends lesson context to the agent you choose. Provider credentials
+stay on your computer. A local model can run offline with the local tutor
+launcher once you've installed its dependencies.
+
+To publish a web build, check out the pd-js `gh-pages` branch and run
+`python3 scripts/build_web.py /path/to/pd-js-pages /path/to/empty-output`.
+
 In Qwen Code, use the `learn_pd_patch` prompt and have Qwen call
 `check_pd_patch` on each save. Paths are relative to `PD_DIAGRAM_OUTPUT_DIR`,
 or can be absolute paths inside that directory.

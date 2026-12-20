@@ -4,24 +4,41 @@
   --muted: #555;
   --rule: #ddd;
   --control-border: #999;
+  --surface: #fff;
+  --hover: #f2f2f2;
+  --primary: #222;
+  --primary-hover: #444;
+  --primary-text: #fff;
   font: 15px/1.5 system-ui, sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --text: #eee;
+  --muted: #aaa;
+  --rule: #444;
+  --control-border: #777;
+  --surface: #222;
+  --hover: #333;
+  --primary: #eee;
+  --primary-hover: #ccc;
+  --primary-text: #222;
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; color: var(--text); background: #fff; }
-button, textarea, select {
+body { margin: 0; color: var(--text); background: var(--surface); }
+button, textarea, select, input {
   font: inherit;
   padding: 6px 9px;
   border: 1px solid var(--control-border);
   border-radius: 0;
   color: inherit;
-  background: #fff;
+  background: var(--surface);
 }
 button { cursor: pointer; font-size: 13px; }
-button:hover:not(:disabled) { background: #f2f2f2; }
+button:hover:not(:disabled) { background: var(--hover); }
 button:disabled { opacity: .5; cursor: default; }
-button:focus-visible, textarea:focus-visible, select:focus-visible {
-  outline: 2px solid #222;
+button:focus-visible, textarea:focus-visible, select:focus-visible, input:focus-visible {
+  outline: 2px solid var(--text);
   outline-offset: 2px;
 }
 
@@ -57,7 +74,7 @@ main { max-width: 1480px; margin: 0 auto; padding: 20px 24px 24px; }
   overflow: hidden;
   resize: both;
   border: 1px solid var(--control-border);
-  background: #fff;
+  background: var(--surface);
   box-shadow: 0 3px 12px #0002;
 }
 .lesson[hidden] { display: none; }
@@ -84,14 +101,14 @@ main { max-width: 1480px; margin: 0 auto; padding: 20px 24px 24px; }
 .message + .message { border-top: 1px solid var(--rule); }
 .message::before { display: block; margin-bottom: 4px; font-size: 13px; font-weight: 600; }
 .message.user::before { content: "You"; }
-.message.assistant::before { content: "Qwen"; }
-.message.error::before { content: "Qwen error"; }
+.message.assistant::before { content: attr(data-agent); }
+.message.error::before { content: "Agent error"; }
 .lesson-reference { border-top: 1px solid var(--rule); padding: 8px 0; }
 .lesson-reference summary { cursor: pointer; font-size: 14px; }
 .lesson-reference select { max-width: 100%; margin-top: 8px; font-size: 13px; }
 .reference-drawing { margin-top: 8px; max-height: min(440px, 55dvh); overflow: auto; }
 .reference-surface { position: relative; width: max-content; }
-.reference-drawing img { display: block; }
+.reference-drawing img { display: block; background: #fff; }
 .reference-box {
   position: absolute;
   padding: 0;
@@ -111,8 +128,21 @@ main { max-width: 1480px; margin: 0 auto; padding: 20px 24px 24px; }
 
 .composer { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 textarea { width: 100%; resize: vertical; min-height: 56px; max-height: min(150px, 28dvh); }
-.composer button { background: #222; border-color: #222; color: #fff; }
-.composer button:hover:not(:disabled) { background: #444; }
+.composer button { background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
+.composer button:hover:not(:disabled) { background: var(--primary-hover); }
+
+#settings {
+  width: min(440px, calc(100vw - 24px));
+  padding: 16px;
+  border: 1px solid var(--control-border);
+  background: var(--surface);
+  color: var(--text);
+}
+#settings::backdrop { background: #0006; }
+.settings-field { display: grid; gap: 4px; margin-block: 14px; }
+#settings h3 { font-size: 15px; }
+#settings p { font-size: 13px; }
+#settings a { color: inherit; }
 
 .check-result, .checker-actions { padding: 10px 0; }
 .check-result:empty { display: none; }
