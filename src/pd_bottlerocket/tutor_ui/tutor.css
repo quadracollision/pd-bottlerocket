@@ -113,7 +113,6 @@ textarea { width: 100%; resize: vertical; min-height: 56px; max-height: min(150p
   border-top: 0;
 }
 .editor-pane iframe[data-loading] { visibility: hidden; }
-.editor-check { display: flex; align-items: center; flex-wrap: wrap; justify-content: end; gap: 8px; }
 
 .with-editor main {
   display: grid;
