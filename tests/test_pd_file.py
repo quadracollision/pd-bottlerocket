@@ -10,6 +10,97 @@ from pd_qwen4_mcp.pd_file import render_pd, write_pd, write_runtime_validated_pd
 from pd_qwen4_mcp.render import render_svg
 
 
+def test_nested_subpatch_ports_and_audio_are_validated(tmp_path, monkeypatch) -> None:
+    if find_pd_binary() is None:
+        pytest.skip("Pure Data is not installed")
+    monkeypatch.setenv("PD_DIAGRAM_OUTPUT_DIR", str(tmp_path))
+    spec = PatchSpec.model_validate({
+        "nodes": [
+            {"id": "tone", "kind": "object", "label": "osc~ 220"},
+            {"id": "gain", "kind": "number", "label": "Gain", "value": 0.2},
+            {"id": "voice", "kind": "subpatch", "label": "voice", "patch": {
+                "nodes": [
+                    {"id": "tone", "kind": "object", "label": "inlet~", "x": 400},
+                    {"id": "gain", "kind": "object", "label": "inlet", "x": 20},
+                    {"id": "sink", "kind": "subpatch", "label": "sink", "patch": {
+                        "nodes": [
+                            {"id": "tone", "kind": "object", "label": "inlet~"},
+                            {"id": "gain", "kind": "object", "label": "inlet"},
+                            {"id": "scale", "kind": "object", "label": "*~"},
+                            {"id": "speaker", "kind": "object", "label": "dac~"},
+                        ],
+                        "connections": [
+                            {"source": "tone", "target": "scale"},
+                            {"source": "gain", "target": "scale", "inlet": 1},
+                            {"source": "scale", "target": "speaker"},
+                        ],
+                    }},
+                ],
+                "connections": [
+                    {"source": "tone", "target": "sink"},
+                    {"source": "gain", "target": "sink", "inlet": 1},
+                ],
+            }},
+        ],
+        "connections": [
+            {"source": "tone", "target": "voice"},
+            {"source": "gain", "target": "voice", "inlet": 1},
+        ],
+    })
+    destination, result = write_runtime_validated_pd(spec, "nested")
+    assert result["audio"]["peak"] == pytest.approx(0.2, abs=0.001)
+    patch = destination.read_text()
+    assert patch.count("#X restore ") == 2
+    assert "catch~" not in patch and "throw~" not in patch
+    assert "#X connect 0 0 2 0;" in patch
+    assert "#X connect 1 0 2 1;" in patch
+    svg = ET.fromstring(render_svg(spec))
+    links = svg.findall(".//{*}a")
+    assert len(links) == 2
+    for link in links:
+        assert svg.find(f".//*[@id='{link.attrib['href'][1:]}']") is not None
+    assert len({item.attrib["id"] for item in svg.iter() if "id" in item.attrib}) == sum(
+        "id" in item.attrib for item in svg.iter()
+    )
+
+
+def test_subpatch_signal_outlet_and_nested_stop_toggle(tmp_path, monkeypatch) -> None:
+    if find_pd_binary() is None:
+        pytest.skip("Pure Data is not installed")
+    monkeypatch.setenv("PD_DIAGRAM_OUTPUT_DIR", str(tmp_path))
+    spec = PatchSpec.model_validate({
+        "nodes": [
+            {"id": "voice", "kind": "subpatch", "label": "voice", "patch": {
+                "nodes": [
+                    {"id": "run", "kind": "toggle", "label": "Run"},
+                    {"id": "control", "kind": "object", "label": "outlet", "x": 400},
+                    {"id": "scale", "kind": "object", "label": "*~"},
+                    {"id": "tone", "kind": "object", "label": "osc~ 220"},
+                    {"id": "audio", "kind": "object", "label": "outlet~", "x": 20},
+                    {"id": "gain", "kind": "object", "label": "* 0.2"},
+                ],
+                "connections": [
+                    {"source": "run", "target": "control"},
+                    {"source": "run", "target": "gain"},
+                    {"source": "gain", "target": "scale", "inlet": 1},
+                    {"source": "tone", "target": "scale"},
+                    {"source": "scale", "target": "audio"},
+                ],
+            }},
+            {"id": "dac", "kind": "object", "label": "dac~"},
+        ],
+        "connections": [{"source": "voice", "outlet": 1, "target": "dac"}],
+    })
+    _, result = write_runtime_validated_pd(spec, "nested-stop", stop_after_ms=300, quiet_after_ms=600)
+    assert result["audio"]["peak"] == pytest.approx(0.2, abs=0.001)
+    assert result["audio"]["tail_peak"] == 0
+
+    raw = spec.model_dump()
+    raw["connections"][0]["outlet"] = 2
+    with pytest.raises(ValueError, match="Subpatch 'voice' has no outlet 2"):
+        PatchSpec.model_validate(raw)
+
+
 def test_serializes_executable_pd_patch_syntax() -> None:
     spec = PatchSpec.model_validate(
         {

@@ -52,6 +52,14 @@ Files go to `~/Documents/Pure Data Diagrams`. The SVG opens in your default
 viewer. For an offline session, have your local Qwen model ready before you
 disconnect.
 
+For a bigger patch, ask Qwen to put the clock, voices, or effects in separate
+subpatches. Open a `[pd name]` box in Pd to see what's inside, or click the box
+in the SVG to jump to that canvas.
+
+If you're calling the tool directly, use `kind: "subpatch"` with a name in
+`label` and a child graph in `patch`. Inside the child graph, list the inlet
+and outlet objects in port order. Each list starts at port 0.
+
 ## Settings
 
 - `PD_DIAGRAM_PD_BINARY` points to the Pd executable if it isn't found automatically.

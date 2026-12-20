@@ -24,6 +24,7 @@ mcp = MCPServer(
         "a typed graph, serializes it to native .pd syntax, loads it in Pure Data, renders its dac~ inputs "
         "to a temporary WAV, and only saves it if the audio is audible and unclipped. "
         "SVG output is optional documentation, never the source of an executable patch. "
+        "Use nested subpatch nodes to organize larger patches into separate canvases. "
         "Select object names from list_pd_vanilla_objects; do not invent object names. "
         "Never use the non-Vanilla [counter] object. Build counters from [f], [+ 1], and [mod N], "
         "with [mod N] feeding the right inlet of [f]. Always distinguish object boxes, message boxes, "
@@ -35,6 +36,13 @@ mcp = MCPServer(
 
 
 VANILLA_OBJECT_CATALOG = ", ".join(sorted(VANILLA_OBJECTS))
+SUBPATCH_GUIDANCE = """For a nested canvas, use kind='subpatch', a label such as
+'drum-voice' (no 'pd ' prefix), and a patch object with its own nodes and
+connections. Put inlet/inlet~ and outlet/outlet~ object nodes inside it. The
+order of inlet nodes and the order of outlet nodes in that child list determine
+its zero-based ports. Connect to the subpatch node's ports from its parent.
+Node IDs and connections are local to each canvas. Child canvases can nest again."""
+
 RENDER_TOOL_DESCRIPTION = f"""Open a Pd-style SVG with a readable patch layout and teaching comments.
 
 The SVG lays boxes out in signal-flow order and keeps patch cords clear of the
@@ -53,6 +61,8 @@ Do not invent names. Never use [counter]; for an N-step counter, connect
 rejects a call, fix the specification and retry this tool before responding.
 Use kind='message' for message boxes and toggle/bang/number/slider/comment for the
 corresponding Pd UI elements. Connection inlet/outlet indexes are zero-based.
+
+{SUBPATCH_GUIDANCE}
 """
 
 CREATE_PATCH_DESCRIPTION = f"""Create a validated, executable Pure Data Vanilla .pd patch in one tool call.
@@ -60,7 +70,7 @@ CREATE_PATCH_DESCRIPTION = f"""Create a validated, executable Pure Data Vanilla 
 Submit the typed graph as spec. This tool, not the language model, serializes the
 graph to .pd syntax, loads it with the installed Pure Data runtime, and writes the
 file only after syntax, wiring, semantic, and offline audio-output acceptance.
-The audio probe starts toggles/bangs, captures the signals feeding dac~, and
+The audio probe starts toggles/bangs, captures the signals feeding dac~ in any canvas, and
 rejects missing, silent, or clipped output. Set include_svg=true for an optional
 documentation preview; the SVG is never converted into the patch.
 For one-shot sounds, set quiet_after_ms to also require silence after that time.
@@ -85,6 +95,8 @@ must have a start/control connection on inlet 0, while tempo belongs on inlet 1.
 For attack/decay vline~ envelopes, delay the decay until the attack completes,
 for example '1 4, 0 240 4'. FM depth/index envelopes control a *~ multiplier,
 not an oscillator frequency inlet.
+
+{SUBPATCH_GUIDANCE}
 """
 
 
@@ -147,6 +159,7 @@ def list_pd_vanilla_objects() -> dict:
             "frequency_modulation": ["osc~", "*~", "+~", "osc~"],
         },
         "rule": "Use only listed names for kind='object'; use message/toggle/bang/number/slider/comment for other Pd boxes.",
+        "subpatch": SUBPATCH_GUIDANCE,
         "slider": {"kind": "slider", "label": "Pitch Hz", "minimum": 30, "maximum": 400, "value": 100},
     }
 
@@ -219,9 +232,13 @@ def create_pd_patch(
 @mcp.tool()
 def explain_pd_diagram(spec: PatchSpec) -> str:
     """Explain exactly what to create and how to wire a Pure Data patch."""
+    return "\n".join(_explain_canvas(spec))
+
+
+def _explain_canvas(spec: PatchSpec, canvas_name: str | None = None) -> list[str]:
     create_groups: dict[str, list[str]] = {}
     for node in spec.nodes:
-        create_groups.setdefault(node.kind, []).append(node.label)
+        create_groups.setdefault(node.kind, []).append(node.display_label)
     shortcuts = {
         "object": "Command-1 / Put → Object",
         "message": "Command-2 / Put → Message",
@@ -230,20 +247,26 @@ def explain_pd_diagram(spec: PatchSpec) -> str:
         "toggle": "Put → Toggle",
         "bang": "Put → Bang",
         "comment": "Command-5 / Put → Comment",
+        "subpatch": "Create a Pd object box with the given name, then open it",
     }
-    lines = [f"# {spec.title}", "", "Create these elements:"]
+    heading = f"## Inside {canvas_name}" if canvas_name else f"# {spec.title}"
+    lines = [heading, "", "Create these elements:"]
     for kind, labels in create_groups.items():
         rendered = ", ".join(f"`{label}`" for label in labels)
         lines.append(f"- {kind.title()} ({shortcuts[kind]}): {rendered}")
     lines.extend(["", "Connect them:"])
     by_id = {node.id: node for node in spec.nodes}
     for edge in spec.connections:
-        source = by_id[edge.source].label
-        target = by_id[edge.target].label
+        source = by_id[edge.source].display_label
+        target = by_id[edge.target].display_label
         lines.append(
             f"- `{source}` outlet {edge.outlet + 1} → `{target}` inlet {edge.inlet + 1}"
         )
-    return "\n".join(lines)
+    for node in spec.nodes:
+        if node.patch is not None:
+            path = f"{canvas_name} / {node.display_label}" if canvas_name else node.display_label
+            lines.extend(["", *_explain_canvas(node.patch, path)])
+    return lines
 
 
 @mcp.resource("pd-diagrams://element-guide")

@@ -65,7 +65,11 @@ def _node_line(node: NodeSpec, x: int, y: int) -> str:
 
 def render_pd(spec: PatchSpec) -> str:
     """Return a complete .pd file from the same graph used for the SVG."""
-    layout = layout_patch(spec)
+    return _render_canvas(spec)
+
+
+def _render_canvas(spec: PatchSpec, name: str | None = None) -> str:
+    layout = layout_patch(spec, name)
     authored_comments = {}
     for line in layout.comments:
         if line.source_id is not None:
@@ -74,7 +78,12 @@ def render_pd(spec: PatchSpec) -> str:
     for node in spec.nodes:
         if node.id in layout.boxes:
             box = layout.boxes[node.id]
-            lines.append(_node_line(node, int(box.x), int(box.y)))
+            x, y = int(box.x), int(box.y)
+            if node.patch is not None:
+                child = _render_canvas(node.patch, node.label)
+                lines.append(f"{child}#X restore {x} {y} pd {node.label};")
+            else:
+                lines.append(_node_line(node, x, y))
         else:
             # Preserve a single editable Pd comment and its original object index.
             line = authored_comments[node.id]
@@ -108,7 +117,8 @@ def render_pd(spec: PatchSpec) -> str:
     for loadbang_index, message_index, number_index in initializers:
         lines.append(f"#X connect {loadbang_index} 0 {message_index} 0;")
         lines.append(f"#X connect {message_index} 0 {number_index} 0;")
-    canvas = f"#N canvas 80 80 {max(640, layout.width)} {max(480, min(900, height))} 12;"
+    settings = f"{name} 0" if name is not None else "12"
+    canvas = f"#N canvas 80 80 {max(640, layout.width)} {max(480, min(900, height))} {settings};"
     return "\n".join([canvas, *lines]) + "\n"
 
 

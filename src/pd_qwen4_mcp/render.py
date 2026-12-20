@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass
 from html import escape
 import os
@@ -56,11 +57,14 @@ def _svg_node(
     inlet_count: int,
     outlet_count: int,
     note_index: int | None = None,
+    *,
+    canvas_id: str = "",
 ) -> str:
-    label = escape(node.label, quote=True)
-    caption = f"{node.label} — {node.note}" if node.note else node.label
+    label = escape(node.display_label, quote=True)
+    caption = f"{node.display_label} — {node.note}" if node.note else node.display_label
+    element_id = f"{canvas_id}:{node.id}" if canvas_id else f"pd-{node.id}"
     parts = [
-        f'<g class="node node-{node.kind}" id="pd-{node.id}" aria-label="{escape(node.kind)}: {label}" '
+        f'<g class="node node-{node.kind}" id="{element_id}" aria-label="{escape(node.kind)}: {label}" '
         f'data-pd-id="{escape(node.id)}" data-pd-kind="{escape(node.kind)}" '
         f'data-pd-label="{label}"><title>{escape(caption)}</title>'
     ]
@@ -217,11 +221,14 @@ def _patch_comments(spec: PatchSpec, boxes: dict[str, Box]) -> dict[str, list[Pa
     return comments
 
 
-def layout_patch(spec: PatchSpec) -> PatchLayout:
+def layout_patch(spec: PatchSpec, canvas_name: str | None = None) -> PatchLayout:
     """Plan box anchors and teaching comments for both patch formats."""
     title_y = 42
     headings = []
-    for line in textwrap.wrap(spec.title, width=45):
+    title = f"pd {canvas_name}" if canvas_name else spec.title
+    if canvas_name and spec.title != "Pure Data patch":
+        title = f"{title} / {spec.title}"
+    for line in textwrap.wrap(title, width=45):
         headings.append(TextLine(30, title_y, line, "title"))
         title_y += 33
     if spec.subtitle:
@@ -235,8 +242,8 @@ def layout_patch(spec: PatchSpec) -> PatchLayout:
     graph_nodes = [n for n in spec.nodes if n.kind != "comment" or n.id in connected]
     boxes = positions(spec.model_copy(update={"nodes": graph_nodes}), top) if graph_nodes else {}
     node_by_id = {node.id: node for node in spec.nodes}
-    inlet_counts = {node.id: 0 for node in spec.nodes}
-    outlet_counts = {node.id: 0 for node in spec.nodes}
+    inlet_counts = {node.id: len(node.patch.ports("inlet")) if node.patch else 0 for node in spec.nodes}
+    outlet_counts = {node.id: len(node.patch.ports("outlet")) if node.patch else 0 for node in spec.nodes}
     for edge in spec.connections:
         inlet_counts[edge.target] = max(inlet_counts[edge.target], edge.inlet + 1)
         outlet_counts[edge.source] = max(outlet_counts[edge.source], edge.outlet + 1)
@@ -256,7 +263,7 @@ def layout_patch(spec: PatchSpec) -> PatchLayout:
     for node_id in ordered_comments:
         if node_id:
             annotation_y = max(annotation_y, round(boxes[node_id].y) + 14)
-            label = node_by_id[node_id].label
+            label = node_by_id[node_id].display_label
             title = f"{note_numbers[node_id]}. {label}"
         else:
             title = "Patch comments"
@@ -282,10 +289,21 @@ def _svg_text(lines: list[TextLine]) -> str:
     )
 
 
-def render_svg(spec: PatchSpec) -> str:
-    """Render a validated patch as a self-contained SVG string."""
-    layout = layout_patch(spec)
-    width, height, legend_y = layout.width, layout.height, layout.legend_y
+def _child_canvas_id(canvas_id: str, index: int) -> str:
+    return f"{canvas_id or 'canvas'}-{index}"
+
+
+def _svg_canvases(
+    spec: PatchSpec, name: str | None = None, canvas_id: str = "",
+) -> Iterator[tuple[PatchSpec, str | None, str]]:
+    yield spec, name, canvas_id
+    for index, node in enumerate(spec.nodes):
+        if node.patch is not None:
+            yield from _svg_canvases(node.patch, node.label, _child_canvas_id(canvas_id, index))
+
+
+def _svg_canvas(spec: PatchSpec, layout: PatchLayout, canvas_id: str) -> str:
+    legend_y = layout.legend_y
     node_by_id = {node.id: node for node in spec.nodes}
     wires: list[str] = []
     for edge_index, (edge, points) in enumerate(zip(spec.connections, layout.routes)):
@@ -295,8 +313,8 @@ def render_svg(spec: PatchSpec) -> str:
         path = "M " + " L ".join(f"{x:g} {y:g}" for x, y in points)
         cable_type = "Audio" if signal else "Control"
         description = escape(
-            f"{cable_type}: {source.label} outlet {edge.outlet + 1} → "
-            f"{target.label} inlet {edge.inlet + 1}"
+            f"{cable_type}: {source.display_label} outlet {edge.outlet + 1} → "
+            f"{target.display_label} inlet {edge.inlet + 1}"
         )
         wires.append(
             f'<path d="{path}" class="wire-halo" aria-hidden="true"/>'
@@ -305,43 +323,20 @@ def render_svg(spec: PatchSpec) -> str:
             f'data-pd-outlet="{edge.outlet}" data-pd-inlet="{edge.inlet}"><title>{description}</title></path>'
         )
 
-    nodes = [
-        _svg_node(
-            node,
-            layout.boxes[node.id],
-            layout.inlets[node.id],
-            layout.outlets[node.id],
-            layout.note_numbers.get(node.id),
+    nodes = []
+    child_ids = {
+        node.id: _child_canvas_id(canvas_id, index)
+        for index, node in enumerate(spec.nodes) if node.patch is not None
+    }
+    for node in layout.nodes:
+        box = _svg_node(
+            node, layout.boxes[node.id], layout.inlets[node.id],
+            layout.outlets[node.id], layout.note_numbers.get(node.id), canvas_id=canvas_id,
         )
-        for node in layout.nodes
-    ]
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" aria-labelledby="title desc">
-<title id="title">{escape(spec.title)}</title>
-<desc id="desc">Read top to bottom. Thin gray cords carry control messages. Thick blue cords carry audio. Each cord describes its source outlet and destination inlet.</desc>
-<style>
-  svg {{ background: #fff; display: block; max-width: 100%; height: auto; margin: auto; }}
-  text {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #18202a; }}
-  .title {{ font: 700 26px ui-monospace, SFMono-Regular, Menlo, monospace; }}
-  .subtitle {{ font: 400 14px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #364251; }}
-  .annotation {{ font: 400 13px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #364251; }}
-  .box-label {{ font: 600 14px ui-monospace, SFMono-Regular, Menlo, monospace; }}
-  .box-value {{ font: 550 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #42536a; }}
-  .note-badge {{ fill: #344559; stroke: #fff; stroke-width: 1.5; }}
-  .note-badge-label {{ fill: white; font-size: 9px; font-weight: 700; }}
-  .annotation-heading {{ font: 700 14px ui-monospace, SFMono-Regular, Menlo, monospace; }}
-  .shape {{ stroke: #283440; stroke-width: 1.25; fill: #fff; }}
-  .node-comment .shape {{ fill: #fff; stroke: none; }}
-  .node-comment .box-label {{ font: 600 13px system-ui, sans-serif; }}
-  .slider-track, .gui-icon, .gui-ink {{ fill: none; stroke: #634a87; stroke-width: 1.5; }}
-  .slider-thumb {{ fill: #634a87; }}
-  .port {{ fill: #26354c; }}
-  .wire, .wire-halo {{ fill: none; stroke-linejoin: round; }}
-  .wire-halo {{ stroke: #fff; stroke-width: 5.5; pointer-events: none; }}
-  .control-wire {{ stroke: #53647a; stroke-width: 1.65; }}
-  .signal-wire {{ stroke: #12619b; stroke-width: 3; }}
-  [data-pd-edge]:hover {{ stroke: #a64225; stroke-width: 4; }}
-  .legend-label {{ font-size: 13px; font-weight: 600; }}
-</style>
+        if node.id in child_ids:
+            box = f'<a class="canvas-link" href="#{child_ids[node.id]}">{box}</a>'
+        nodes.append(box)
+    return f'''
 {_svg_text(layout.headings)}
 <g aria-label="Legend" transform="translate(30 {legend_y})">
   <rect x="0" y="0" width="22" height="15" rx="2" class="shape key-object"/><text x="31" y="12" class="legend-label">Object (⌘1)</text>
@@ -355,6 +350,50 @@ def render_svg(spec: PatchSpec) -> str:
 <g class="wires">{''.join(wires)}</g>
 <g class="nodes">{''.join(nodes)}</g>
 <g class="annotations">{_svg_text(layout.comments)}</g>
+'''
+
+
+def render_svg(spec: PatchSpec) -> str:
+    """Render the patch and its nested canvases in one SVG."""
+    panels = []
+    width = height = 0
+    for canvas, name, canvas_id in _svg_canvases(spec):
+        layout = layout_patch(canvas, name)
+        panels.append(
+            f'<g id="{canvas_id or "canvas-root"}" transform="translate(0 {height})">'
+            f'{_svg_canvas(canvas, layout, canvas_id)}</g>'
+        )
+        width = max(width, layout.width)
+        height += layout.height
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" aria-labelledby="title desc">
+<title id="title">{escape(spec.title)}</title>
+<desc id="desc">Read top to bottom. Thin gray cords carry control messages. Thick blue cords carry audio. Click a subpatch box to jump to its canvas.</desc>
+<style>
+  svg {{ background: #fff; display: block; max-width: 100%; height: auto; margin: auto; }}
+  text {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #18202a; }}
+  .title {{ font: 700 26px ui-monospace, SFMono-Regular, Menlo, monospace; }}
+  .subtitle {{ font: 400 14px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #364251; }}
+  .annotation {{ font: 400 13px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #364251; }}
+  .box-label {{ font: 600 14px ui-monospace, SFMono-Regular, Menlo, monospace; }}
+  .box-value {{ font: 550 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #42536a; }}
+  .note-badge {{ fill: #344559; stroke: #fff; stroke-width: 1.5; }}
+  .note-badge-label {{ fill: white; font-size: 9px; font-weight: 700; }}
+  .annotation-heading {{ font: 700 14px ui-monospace, SFMono-Regular, Menlo, monospace; }}
+  .canvas-link:hover .shape {{ stroke: #12619b; stroke-width: 2; }}
+  .shape {{ stroke: #283440; stroke-width: 1.25; fill: #fff; }}
+  .node-comment .shape {{ fill: #fff; stroke: none; }}
+  .node-comment .box-label {{ font: 600 13px system-ui, sans-serif; }}
+  .slider-track, .gui-icon, .gui-ink {{ fill: none; stroke: #634a87; stroke-width: 1.5; }}
+  .slider-thumb {{ fill: #634a87; }}
+  .port {{ fill: #26354c; }}
+  .wire, .wire-halo {{ fill: none; stroke-linejoin: round; }}
+  .wire-halo {{ stroke: #fff; stroke-width: 5.5; pointer-events: none; }}
+  .control-wire {{ stroke: #53647a; stroke-width: 1.65; }}
+  .signal-wire {{ stroke: #12619b; stroke-width: 3; }}
+  [data-pd-edge]:hover {{ stroke: #a64225; stroke-width: 4; }}
+  .legend-label {{ font-size: 13px; font-weight: 600; }}
+</style>
+{''.join(panels)}
 </svg>'''
 
 

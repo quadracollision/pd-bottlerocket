@@ -9,7 +9,8 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 
-NodeKind = Literal["object", "message", "toggle", "bang", "number", "slider", "comment"]
+NodeKind = Literal["object", "message", "toggle", "bang", "number", "slider", "comment", "subpatch"]
+PORT_NAMES = {"inlet", "inlet~", "outlet", "outlet~"}
 
 # Objects available in Pure Data Vanilla.  GUI atoms such as tgl/bng are
 # intentionally absent: callers must use the corresponding structured node
@@ -26,7 +27,7 @@ VANILLA_OBJECTS = frozenset(
     mtof mtof~ netreceive netsend noise~ notein noteout openpanel oscformat
     oscparse osc~ outlet outlet~ pack pd pgmin pgmout phasor~ pipe poly
     polytouchin polytouchout pow pow~ print r r~ random realtime receive
-    receive~ route rpole~ rmstodb rmstodb~ rzero_rev~ rzero~ s s~ samphold~
+    receive~ rev3~ route rpole~ rmstodb rmstodb~ rzero_rev~ rzero~ s s~ samphold~
     samplerate~ savepanel sel select send send~ sig~ sin snapshot~ soundfiler
     spigot sqrt sqrt~ stripnote swap switch~ symbol t tabread tabread4
     tabread4~ tabread~ table tabwrite tabwrite~ tan text threshold~ throw~
@@ -111,11 +112,31 @@ class NodeSpec(BaseModel):
     x: int | None = Field(default=None, ge=0, le=5000)
     y: int | None = Field(default=None, ge=0, le=5000)
     note: str | None = Field(default=None, max_length=160)
+    patch: PatchSpec | None = Field(default=None, description="Child graph for kind='subpatch'")
+
+    @property
+    def display_label(self) -> str:
+        return f"pd {self.label}" if self.kind == "subpatch" else self.label
+
+    @property
+    def port_name(self) -> str | None:
+        if self.kind == "object":
+            name = self.label.split()[0]
+            if name in PORT_NAMES:
+                return name
+        return None
 
     @model_validator(mode="after")
     def validate_pd_syntax(self) -> "NodeSpec":
         if any(ord(character) < 32 and character not in "\t" for character in self.label):
             raise ValueError("Pd labels cannot contain control characters")
+        if self.kind == "subpatch":
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", self.label):
+                raise ValueError("A subpatch label must be a single name, such as drum-voice")
+            if self.patch is None:
+                raise ValueError("A subpatch needs a child graph in its patch field")
+        elif self.patch is not None:
+            raise ValueError("patch is only valid for kind='subpatch'")
         if self.kind == "object":
             label = self.label.strip()
             if label.startswith("[") and label.endswith("]"):
@@ -167,6 +188,8 @@ class ConnectionSpec(BaseModel):
 
 def is_signal_connection(source: NodeSpec, edge: ConnectionSpec) -> bool:
     """Infer signal cords for the common objects with audio-rate outlets."""
+    if source.patch is not None:
+        return source.patch.ports("outlet")[edge.outlet].port_name == "outlet~"
     if source.kind != "object":
         return False
     name = source.label.split()[0]
@@ -183,6 +206,9 @@ class PatchSpec(BaseModel):
     nodes: list[NodeSpec] = Field(min_length=1)
     connections: list[ConnectionSpec] = Field(default_factory=list)
 
+    def ports(self, direction: Literal["inlet", "outlet"]) -> list[NodeSpec]:
+        return [node for node in self.nodes if node.port_name in {direction, f"{direction}~"}]
+
     @model_validator(mode="after")
     def validate_graph(self) -> "PatchSpec":
         ids = [node.id for node in self.nodes]
@@ -190,6 +216,8 @@ class PatchSpec(BaseModel):
             raise ValueError("Every node id must be unique")
         known = set(ids)
         by_id = {node.id: node for node in self.nodes}
+        inputs = {node.id: node.patch.ports("inlet") for node in self.nodes if node.patch is not None}
+        outputs = {node.id: node.patch.ports("outlet") for node in self.nodes if node.patch is not None}
         incoming: dict[str, list[ConnectionSpec]] = {node_id: [] for node_id in known}
         for connection in self.connections:
             if connection.source not in known:
@@ -199,7 +227,13 @@ class PatchSpec(BaseModel):
             incoming[connection.target].append(connection)
             target = by_id[connection.target]
             source = by_id[connection.source]
+            if source.id in outputs and connection.outlet >= len(outputs[source.id]):
+                raise ValueError(f"Subpatch {source.id!r} has no outlet {connection.outlet}")
+            if target.id in inputs and connection.inlet >= len(inputs[target.id]):
+                raise ValueError(f"Subpatch {target.id!r} has no inlet {connection.inlet}")
             signal = is_signal_connection(source, connection)
+            if signal and target.id in inputs and inputs[target.id][connection.inlet].port_name == "inlet":
+                raise ValueError(f"Subpatch {target.id!r} inlet {connection.inlet} requires control messages")
             if (
                 signal
                 and target.kind == "object"

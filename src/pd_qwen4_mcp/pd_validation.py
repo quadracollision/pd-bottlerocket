@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from array import array
+from collections.abc import Iterator
 from pathlib import Path
 import re
 import shutil
@@ -46,17 +47,33 @@ def find_pd_binary() -> Path | None:
     return next((path for path in candidates if path.is_file()), None)
 
 
+def _canvas_sections(lines: list[str]) -> tuple[int, int, list[tuple[int, int]]]:
+    """Find the current canvas's connections, object count and child spans."""
+    depth = 0
+    count = 0
+    children = []
+    child_start = 0
+    for index, line in enumerate(lines[1:], start=1):
+        if line.startswith("#N canvas "):
+            if depth == 0:
+                child_start = index
+            depth += 1
+        elif line.startswith("#X restore "):
+            depth -= 1
+            if depth == 0:
+                children.append((child_start, index))
+                count += 1
+        elif depth == 0 and line.startswith("#X "):
+            if line.startswith("#X connect "):
+                return index, count, children
+            count += 1
+    return len(lines), count, children
+
+
 def _with_quit_harness(patch_text: str) -> str:
     """Add a temporary loadbang that exits Pd after it parses the whole patch."""
     lines = patch_text.splitlines()
-    first_connection = next(
-        (index for index, line in enumerate(lines) if line.startswith("#X connect ")),
-        len(lines),
-    )
-    object_count = sum(
-        line.startswith("#X ") and not line.startswith("#X connect ")
-        for line in lines[:first_connection]
-    )
+    first_connection, object_count, _ = _canvas_sections(lines)
     harness = [
         "#X obj 10 10 loadbang;",
         "#X msg 10 40 \\; pd quit;",
@@ -102,36 +119,80 @@ def validate_pd_with_runtime(patch_text: str, timeout_seconds: float = 8.0) -> d
             temporary_path.unlink(missing_ok=True)
 
 
-def _audio_probe_patch(
-    patch_text: str, spec: PatchSpec, wav_path: Path, duration_ms: int,
-    *, stop_after_ms: int | None = None,
-) -> str:
-    """Add a temporary writesf~ harness fed from the patch's dac~ inputs."""
-    lines = patch_text.splitlines()
-    first_connection = next(
-        (index for index, line in enumerate(lines) if line.startswith("#X connect ")),
-        len(lines),
-    )
-    object_lines = lines[:first_connection]
-    original_connections = lines[first_connection:]
+def _dac_inputs(spec: PatchSpec) -> list[tuple[int, int, int]]:
     by_id = {node.id: index for index, node in enumerate(spec.nodes)}
     dac_ids = {
         node.id
         for node in spec.nodes
         if node.kind == "object" and node.label.split()[0] == "dac~"
     }
-    dac_inputs = [
-        edge
+    return [
+        (by_id[edge.source], edge.outlet, min(edge.inlet, 1))
         for edge in spec.connections
         if edge.target in dac_ids and is_signal_connection(spec.nodes[by_id[edge.source]], edge)
     ]
-    if not dac_inputs:
-        raise ValueError("Audio validation requires an audio-rate signal connected to dac~")
 
-    next_index = sum(
-        line.startswith("#X ") and not line.startswith("#X connect ")
-        for line in object_lines[1:]
+
+def _probe_children(
+    lines: list[str], spec: PatchSpec, prefix: str, *, capture: bool = False,
+) -> tuple[list[str], bool, int, bool]:
+    """Instrument child canvases through temporary audio and start/stop buses."""
+    first_connection, next_index, spans = _canvas_sections(lines)
+    objects, connections = [], []
+    has_audio = False
+    toggle_count = 0
+    has_controls = False
+    children = [node.patch for node in spec.nodes if node.patch is not None]
+    for (start, end), child in reversed(list(zip(spans, children, strict=True))):
+        wrapped, child_audio, child_toggles, child_controls = _probe_children(
+            lines[start:end], child, prefix, capture=True,
+        )
+        first_connection += len(wrapped) - (end - start)
+        lines[start:end] = wrapped
+        has_audio |= child_audio
+        toggle_count += child_toggles
+        has_controls |= child_controls
+    if capture:
+        inputs = _dac_inputs(spec)
+        has_audio |= bool(inputs)
+        for channel in sorted({channel for _, _, channel in inputs}):
+            tap = next_index + len(objects)
+            objects.append(f"#X obj 20 20 throw~ {prefix}-{channel};")
+            connections.extend(
+                f"#X connect {source} {outlet} {tap} 0;"
+                for source, outlet, input_channel in inputs if input_channel == channel
+            )
+        toggles = [i for i, node in enumerate(spec.nodes) if node.kind == "toggle"]
+        bangs = [i for i, node in enumerate(spec.nodes) if node.kind == "bang"]
+        toggle_count += len(toggles)
+        has_controls |= bool(toggles or bangs)
+        if toggles or bangs:
+            receiver = next_index + len(objects)
+            objects.append(f"#X obj 20 55 r {prefix}-run;")
+            connections.extend(f"#X connect {receiver} 0 {index} 0;" for index in toggles)
+            if bangs:
+                objects.append("#X obj 20 90 sel 1;")
+                connections.append(f"#X connect {receiver} 0 {receiver + 1} 0;")
+                connections.extend(f"#X connect {receiver + 1} 0 {index} 0;" for index in bangs)
+    return (
+        lines[:first_connection] + objects + lines[first_connection:] + connections,
+        has_audio, toggle_count, has_controls,
     )
+
+
+def _audio_probe_patch(
+    patch_text: str, spec: PatchSpec, wav_path: Path, duration_ms: int,
+    *, stop_after_ms: int | None = None,
+) -> str:
+    """Add a temporary writesf~ harness fed from the patch's dac~ inputs."""
+    prefix = f"pd-qwen4-{wav_path.parent.name}"
+    lines, child_audio, child_toggles, child_controls = _probe_children(
+        patch_text.splitlines(), spec, prefix,
+    )
+    first_connection, next_index, _ = _canvas_sections(lines)
+    dac_inputs = _dac_inputs(spec)
+    if not dac_inputs and not child_audio:
+        raise ValueError("Audio validation requires an audio-rate signal connected to dac~")
     writesf_index = next_index
     loadbang_index = next_index + 1
     open_index = next_index + 2
@@ -160,15 +221,22 @@ def _audio_probe_patch(
         f"#X connect {loadbang_index} 0 {quit_delay_index} 0;",
         f"#X connect {quit_delay_index} 0 {quit_index} 0;",
     ]
-    for edge in dac_inputs:
-        channel = min(edge.inlet, 1)
+    for source, outlet, channel in dac_inputs:
         harness_connections.append(
-            f"#X connect {by_id[edge.source]} {edge.outlet} {writesf_index} {channel};"
+            f"#X connect {source} {outlet} {writesf_index} {channel};"
         )
+    if child_audio:
+        for channel in range(2):
+            tap = next_index + len(harness)
+            harness.append(f"#X obj 20 55 catch~ {prefix}-{channel};")
+            harness_connections.append(f"#X connect {tap} 0 {writesf_index} {channel};")
 
     toggles = [index for index, node in enumerate(spec.nodes) if node.kind == "toggle"]
-    if stop_after_ms is not None and len(toggles) != 1:
+    if stop_after_ms is not None and len(toggles) + child_toggles != 1:
         raise ValueError("stop_after_ms requires exactly one toggle to operate")
+    if child_controls:
+        toggles.append(next_index + len(harness))
+        harness.append(f"#X obj 500 20 s {prefix}-run;")
     if toggles:
         toggle_message_index = next_index + len(harness)
         harness.append("#X msg 500 55 1;")
@@ -184,27 +252,33 @@ def _audio_probe_patch(
         harness_connections.extend([
             f"#X connect {loadbang_index} 0 {delay_index} 0;",
             f"#X connect {delay_index} 0 {delay_index + 1} 0;",
-            f"#X connect {delay_index + 1} 0 {toggles[0]} 0;",
         ])
+        harness_connections.extend(
+            f"#X connect {delay_index + 1} 0 {index} 0;" for index in toggles
+        )
     harness_connections.extend(
         f"#X connect {loadbang_index} 0 {index} 0;"
         for index, node in enumerate(spec.nodes)
         if node.kind == "bang"
     )
-    return "\n".join(object_lines + harness + original_connections + harness_connections) + "\n"
+    return "\n".join(lines[:first_connection] + harness + lines[first_connection:] + harness_connections) + "\n"
 
 
-def _probe_duration_ms(spec: PatchSpec) -> int:
-    intervals: list[float] = []
+def _metro_intervals(spec: PatchSpec) -> Iterator[float]:
     for node in spec.nodes:
+        if node.patch is not None:
+            yield from _metro_intervals(node.patch)
         if node.kind == "object" and node.label.split()[0] == "metro":
             atoms = node.label.split()
             if len(atoms) > 1:
                 try:
-                    intervals.append(float(atoms[1]))
+                    yield float(atoms[1])
                 except ValueError:
                     pass
-    slowest = max(intervals, default=500.0)
+
+
+def _probe_duration_ms(spec: PatchSpec) -> int:
+    slowest = max(_metro_intervals(spec), default=500.0)
     return int(max(1500, min(5000, slowest * 2 + 500)))
 
 

@@ -32,7 +32,7 @@ CLEARANCE = 8
 
 def label_lines(node: NodeSpec) -> list[str]:
     limit = 59 if node.kind == "comment" else 34
-    return textwrap.wrap(" ".join(node.label.split()), limit) or [node.label]
+    return textwrap.wrap(" ".join(node.display_label.split()), limit) or [node.display_label]
 
 
 def _size(node: NodeSpec) -> tuple[int, int]:
@@ -100,12 +100,17 @@ def positions(spec: PatchSpec, top: int) -> dict[str, Box]:
     sizes = {n.id: _size(n) for n in spec.nodes}
     gap = 30
     rows: list[tuple[list[NodeSpec], int]] = []
+    inputs, outputs = spec.ports("inlet"), spec.ports("outlet")
+    if inputs:
+        rows.append((inputs, sum(sizes[node.id][0] for node in inputs) + gap * (len(inputs) - 1)))
     # X positions retain the author's left/right grouping. Rows follow the
     # actual connections so a raised mixer cannot sit above the clock.
     for rank in sorted(layers):
         band: list[NodeSpec] = []
         width = 0
         for node in sorted(layers[rank], key=lambda n: (n.x is None, n.x or 0)):
+            if node.port_name is not None:
+                continue
             node_width = sizes[node.id][0]
             if band and width + gap + node_width > DRAWING_WIDTH - 2 * MARGIN:
                 rows.append((band, width))
@@ -114,6 +119,8 @@ def positions(spec: PatchSpec, top: int) -> dict[str, Box]:
             band.append(node)
         if band:
             rows.append((band, width))
+    if outputs:
+        rows.append((outputs, sum(sizes[node.id][0] for node in outputs) + gap * (len(outputs) - 1)))
 
     content_width = max(345, max(width for _, width in rows))
     boxes: dict[str, Box] = {}
