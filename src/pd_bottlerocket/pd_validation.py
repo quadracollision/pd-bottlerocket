@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from array import array
 from collections.abc import Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 import re
 import shutil
@@ -21,6 +22,23 @@ ERROR_PATTERNS = (
     re.compile(r"connection failed", re.IGNORECASE),
     re.compile(r"^error:", re.IGNORECASE | re.MULTILINE),
 )
+PD_GRAPHICAL_RECORDS = {"obj", "msg", "text", "floatatom", "symbolatom", "listbox", "array", "scalar"}
+
+
+@dataclass
+class ProbeCanvas:
+    """Object indexes and audio taps used by the temporary Pd probe."""
+
+    dac_inputs: list[tuple[int, int, int]] = field(default_factory=list)
+    toggles: list[int] = field(default_factory=list)
+    bangs: list[int] = field(default_factory=list)
+    metro_intervals: list[float] = field(default_factory=list)
+    children: list["ProbeCanvas"] = field(default_factory=list)
+
+    def intervals(self) -> Iterator[float]:
+        yield from self.metro_intervals
+        for child in self.children:
+            yield from child.intervals()
 
 
 def find_pd_binary() -> Path | None:
@@ -66,7 +84,8 @@ def _canvas_sections(lines: list[str]) -> tuple[int, int, list[tuple[int, int]]]
         elif depth == 0 and line.startswith("#X "):
             if line.startswith("#X connect "):
                 return index, count, children
-            count += 1
+            if line.split(maxsplit=2)[1] in PD_GRAPHICAL_RECORDS:
+                count += 1
     return len(lines), count, children
 
 
@@ -83,7 +102,9 @@ def _with_quit_harness(patch_text: str) -> str:
     return "\n".join(combined) + "\n"
 
 
-def validate_pd_with_runtime(patch_text: str, timeout_seconds: float = 8.0) -> dict[str, str]:
+def validate_pd_with_runtime(
+    patch_text: str, timeout_seconds: float = 8.0, *, source_path: Path | None = None,
+) -> dict[str, str]:
     """Load a temporary patch in Pd and raise if Pd reports creation/wiring errors."""
     binary = find_pd_binary()
     if binary is None:
@@ -98,9 +119,10 @@ def validate_pd_with_runtime(patch_text: str, timeout_seconds: float = 8.0) -> d
         ) as temporary:
             temporary.write(validation_text)
             temporary_path = Path(temporary.name)
+        search_path = ["-path", str(source_path.parent)] if source_path else []
         try:
             completed = subprocess.run(
-                [str(binary), "-nogui", "-noaudio", "-stderr", "-open", str(temporary_path)],
+                [str(binary), "-nogui", "-noaudio", "-stderr", *search_path, "-open", str(temporary_path)],
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,
@@ -133,8 +155,29 @@ def _dac_inputs(spec: PatchSpec) -> list[tuple[int, int, int]]:
     ]
 
 
+def metro_interval(label: str) -> float | None:
+    atoms = label.split()
+    if len(atoms) > 1 and atoms[0] == "metro":
+        try:
+            return float(atoms[1])
+        except ValueError:
+            pass
+    return None
+
+
+def _probe_canvas(spec: PatchSpec) -> ProbeCanvas:
+    return ProbeCanvas(
+        dac_inputs=_dac_inputs(spec),
+        toggles=[i for i, node in enumerate(spec.nodes) if node.kind == "toggle"],
+        bangs=[i for i, node in enumerate(spec.nodes) if node.kind == "bang"],
+        metro_intervals=[value for node in spec.nodes if node.kind == "object"
+                         and (value := metro_interval(node.label)) is not None],
+        children=[_probe_canvas(node.patch) for node in spec.nodes if node.patch is not None],
+    )
+
+
 def _probe_children(
-    lines: list[str], spec: PatchSpec, prefix: str, *, capture: bool = False,
+    lines: list[str], canvas: ProbeCanvas, prefix: str, *, capture: bool = False,
 ) -> tuple[list[str], bool, int, bool]:
     """Instrument child canvases through temporary audio and start/stop buses."""
     first_connection, next_index, spans = _canvas_sections(lines)
@@ -142,8 +185,7 @@ def _probe_children(
     has_audio = False
     toggle_count = 0
     has_controls = False
-    children = [node.patch for node in spec.nodes if node.patch is not None]
-    for (start, end), child in reversed(list(zip(spans, children, strict=True))):
+    for (start, end), child in reversed(list(zip(spans, canvas.children, strict=True))):
         wrapped, child_audio, child_toggles, child_controls = _probe_children(
             lines[start:end], child, prefix, capture=True,
         )
@@ -153,7 +195,7 @@ def _probe_children(
         toggle_count += child_toggles
         has_controls |= child_controls
     if capture:
-        inputs = _dac_inputs(spec)
+        inputs = canvas.dac_inputs
         has_audio |= bool(inputs)
         for channel in sorted({channel for _, _, channel in inputs}):
             tap = next_index + len(objects)
@@ -162,8 +204,7 @@ def _probe_children(
                 f"#X connect {source} {outlet} {tap} 0;"
                 for source, outlet, input_channel in inputs if input_channel == channel
             )
-        toggles = [i for i, node in enumerate(spec.nodes) if node.kind == "toggle"]
-        bangs = [i for i, node in enumerate(spec.nodes) if node.kind == "bang"]
+        toggles, bangs = canvas.toggles, canvas.bangs
         toggle_count += len(toggles)
         has_controls |= bool(toggles or bangs)
         if toggles or bangs:
@@ -181,16 +222,17 @@ def _probe_children(
 
 
 def _audio_probe_patch(
-    patch_text: str, spec: PatchSpec, wav_path: Path, duration_ms: int,
+    patch_text: str, spec: PatchSpec | ProbeCanvas, wav_path: Path, duration_ms: int,
     *, stop_after_ms: int | None = None,
 ) -> str:
     """Add a temporary writesf~ harness fed from the patch's dac~ inputs."""
+    canvas = _probe_canvas(spec) if isinstance(spec, PatchSpec) else spec
     prefix = f"pd-qwen4-{wav_path.parent.name}"
     lines, child_audio, child_toggles, child_controls = _probe_children(
-        patch_text.splitlines(), spec, prefix,
+        patch_text.splitlines(), canvas, prefix,
     )
     first_connection, next_index, _ = _canvas_sections(lines)
-    dac_inputs = _dac_inputs(spec)
+    dac_inputs = canvas.dac_inputs
     if not dac_inputs and not child_audio:
         raise ValueError("Audio validation requires an audio-rate signal connected to dac~")
     writesf_index = next_index
@@ -231,7 +273,7 @@ def _audio_probe_patch(
             harness.append(f"#X obj 20 55 catch~ {prefix}-{channel};")
             harness_connections.append(f"#X connect {tap} 0 {writesf_index} {channel};")
 
-    toggles = [index for index, node in enumerate(spec.nodes) if node.kind == "toggle"]
+    toggles = list(canvas.toggles)
     if stop_after_ms is not None and len(toggles) + child_toggles != 1:
         raise ValueError("stop_after_ms requires exactly one toggle to operate")
     if child_controls:
@@ -258,37 +300,24 @@ def _audio_probe_patch(
         )
     harness_connections.extend(
         f"#X connect {loadbang_index} 0 {index} 0;"
-        for index, node in enumerate(spec.nodes)
-        if node.kind == "bang"
+        for index in canvas.bangs
     )
     return "\n".join(lines[:first_connection] + harness + lines[first_connection:] + harness_connections) + "\n"
 
 
-def _metro_intervals(spec: PatchSpec) -> Iterator[float]:
-    for node in spec.nodes:
-        if node.patch is not None:
-            yield from _metro_intervals(node.patch)
-        if node.kind == "object" and node.label.split()[0] == "metro":
-            atoms = node.label.split()
-            if len(atoms) > 1:
-                try:
-                    yield float(atoms[1])
-                except ValueError:
-                    pass
-
-
-def _probe_duration_ms(spec: PatchSpec) -> int:
-    slowest = max(_metro_intervals(spec), default=500.0)
+def _probe_duration_ms(canvas: ProbeCanvas) -> int:
+    slowest = max(canvas.intervals(), default=500.0)
     return int(max(1500, min(5000, slowest * 2 + 500)))
 
 
 def validate_audio_output_with_runtime(
     patch_text: str,
-    spec: PatchSpec,
+    spec: PatchSpec | ProbeCanvas,
     timeout_seconds: float = 10.0,
     *,
     quiet_after_ms: int | None = None,
     stop_after_ms: int | None = None,
+    source_path: Path | None = None,
 ) -> dict[str, str | int | float]:
     """Render dac~ inputs offline and reject missing, silent, or clipped audio."""
     binary = find_pd_binary()
@@ -296,7 +325,8 @@ def validate_audio_output_with_runtime(
         raise RuntimeError(
             "Pure Data executable not found; set PD_DIAGRAM_PD_BINARY before audio validation"
         )
-    duration_ms = _probe_duration_ms(spec)
+    canvas = _probe_canvas(spec) if isinstance(spec, PatchSpec) else spec
+    duration_ms = _probe_duration_ms(canvas)
     if quiet_after_ms is not None:
         if not 50 <= quiet_after_ms <= 4500:
             raise ValueError("quiet_after_ms must be between 50 and 4500")
@@ -310,12 +340,13 @@ def validate_audio_output_with_runtime(
         wav_path = temp_dir / "probe.wav"
         patch_path = temp_dir / "probe.pd"
         patch_path.write_text(
-            _audio_probe_patch(patch_text, spec, wav_path, duration_ms, stop_after_ms=stop_after_ms),
+            _audio_probe_patch(patch_text, canvas, wav_path, duration_ms, stop_after_ms=stop_after_ms),
             encoding="utf-8",
         )
+        search_path = ["-path", str(source_path.parent)] if source_path else []
         try:
             completed = subprocess.run(
-                [str(binary), "-nogui", "-noaudio", "-stderr", "-open", str(patch_path)],
+                [str(binary), "-nogui", "-noaudio", "-stderr", *search_path, "-open", str(patch_path)],
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,

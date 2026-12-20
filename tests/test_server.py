@@ -3,16 +3,18 @@ from pathlib import Path
 
 import pytest
 
-from pd_qwen4_mcp import server
-from pd_qwen4_mcp.server import mcp
+from pd_bottlerocket import server
+from pd_bottlerocket.server import mcp
 
 
 def test_server_registers_expected_tools() -> None:
     tools = asyncio.run(mcp.list_tools())
     names = {tool.name for tool in tools}
     assert names == {
+        "check_pd_patch",
         "create_pd_patch",
         "explain_pd_diagram",
+        "list_pd_put_items",
         "list_pd_vanilla_objects",
         "list_pd_templates",
         "render_pd_diagram",
@@ -21,9 +23,8 @@ def test_server_registers_expected_tools() -> None:
     render_tool = next(tool for tool in tools if tool.name == "render_pd_diagram")
     assert "Never use [counter]" in (render_tool.description or "")
     assert "fix the specification and retry" in (render_tool.description or "")
-    assert "Object boxes must begin with one of these accepted Vanilla names" in (
-        render_tool.description or ""
-    )
+    assert "list_pd_vanilla_objects with a category" in (render_tool.description or "")
+    assert "list_pd_put_items" in (render_tool.description or "")
     assert "does not write a .pd file" in (render_tool.description or "")
     create_tool = next(tool for tool in tools if tool.name == "create_pd_patch")
     assert "in one tool call" in (create_tool.description or "")
@@ -36,6 +37,27 @@ def test_vanilla_catalog_exposes_counter_recipe_without_counter_object() -> None
     assert "counter" not in catalog["objects"]
     assert {"f", "mod", "osc~", "vline~"}.issubset(catalog["objects"])
     assert catalog["recipes"]["n_step_counter"] == ["f", "+ 1", "mod N"]
+
+
+def test_object_categories_partition_supported_names() -> None:
+    index = server.list_pd_vanilla_objects("index")
+    names = [name for group in index["categories"]
+             for name in server.list_pd_vanilla_objects(group["name"])["objects"]]
+    assert len(names) == len(set(names))
+    assert set(names) == set(server.list_pd_vanilla_objects()["objects"])
+    timing = server.list_pd_vanilla_objects("timing")["objects"]
+    assert "metro" in timing
+    assert "osc~" not in timing
+
+
+def test_put_menu_distinguishes_a_number_box_from_an_object() -> None:
+    menu = server.list_pd_put_items("boxes")["sections"]
+    assert list(menu) == ["boxes"]
+    items = {item["menu_label"]: item for item in menu["boxes"]}
+    assert items["Number"]["kind"] == "number"
+    assert items["Number"]["mac_shortcut"] == "⌘3"
+    assert items["List"]["can_generate"] is False
+    assert "metro" not in items
 
 
 def test_render_template_opens_svg_without_writing_pd(

@@ -9,15 +9,17 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
+from .catalog import ObjectCategory, PutSection, object_catalog, put_catalog
 from .failure_log import log_tool_failures
-from .models import PatchSpec, VANILLA_OBJECTS
+from .models import PatchSpec
+from .patch_checker import LessonCheck, check_saved_patch
 from .pd_file import write_runtime_validated_pd
 from .render import open_diagram, write_svg
 from .templates import TEMPLATE_SUMMARIES, TEMPLATES, get_template
 
 
 mcp = MCPServer(
-    "pd-qwen4-mcp",
+    "pd-bottlerocket",
     version="0.9.0",
     instructions=(
         "Create executable Pure Data Vanilla patches with create_pd_patch. That single tool call validates "
@@ -25,7 +27,8 @@ mcp = MCPServer(
         "to a temporary WAV, and only saves it if the audio is audible and unclipped. "
         "SVG output is optional documentation, never the source of an executable patch. "
         "Use nested subpatch nodes to organize larger patches into separate canvases. "
-        "Select object names from list_pd_vanilla_objects; do not invent object names. "
+        "Use list_pd_put_items for menu items and list_pd_vanilla_objects with a category "
+        "for names typed into an Object box. Do not invent object names. "
         "Never use the non-Vanilla [counter] object. Build counters from [f], [+ 1], and [mod N], "
         "with [mod N] feeding the right inlet of [f]. Always distinguish object boxes, message boxes, "
         "GUI controls, numbers, and comments. Prefer a curated template when one fits. If a render call "
@@ -35,7 +38,6 @@ mcp = MCPServer(
 )
 
 
-VANILLA_OBJECT_CATALOG = ", ".join(sorted(VANILLA_OBJECTS))
 SUBPATCH_GUIDANCE = """For a nested canvas, use kind='subpatch', a label such as
 'drum-voice' (no 'pd ' prefix), and a patch object with its own nodes and
 connections. Put inlet/inlet~ and outlet/outlet~ object nodes inside it. The
@@ -53,8 +55,8 @@ individual box when a beginner needs to know what its arguments or ports do.
 This preview tool does not write a .pd file. To make an executable patch, call
 create_pd_patch instead; it directly generates and load-tests native .pd syntax.
 
-Object boxes must begin with one of these accepted Vanilla names:
-{VANILLA_OBJECT_CATALOG}
+Use list_pd_vanilla_objects with a category to find accepted Object box names.
+Use list_pd_put_items for menu items like Message, Number, and Toggle.
 
 Do not invent names. Never use [counter]; for an N-step counter, connect
 [f] -> [+ 1] -> [mod N], then connect [mod N] to inlet 1 of [f]. If validation
@@ -77,8 +79,8 @@ For one-shot sounds, set quiet_after_ms to also require silence after that time.
 To test a single start/stop toggle, set stop_after_ms and a later quiet_after_ms.
 The probe starts the toggle, turns it off at stop_after_ms and checks the tail.
 
-Object boxes must begin with one of these accepted Vanilla names:
-{VANILLA_OBJECT_CATALOG}
+Use list_pd_vanilla_objects with a category to find accepted Object box names.
+Use list_pd_put_items for menu items like Message, Number, and Toggle.
 
 Do not invent names. Never use [counter]; for an N-step counter, connect
 [f] -> [+ 1] -> [mod N], then connect [mod N] to inlet 1 of [f]. Use
@@ -149,19 +151,19 @@ def list_pd_templates() -> dict[str, str]:
 
 
 @mcp.tool()
-def list_pd_vanilla_objects() -> dict:
-    """List every object name accepted by render_pd_diagram plus common construction recipes."""
-    return {
-        "objects": sorted(VANILLA_OBJECTS),
-        "recipes": {
-            "n_step_counter": ["f", "+ 1", "mod N"],
-            "kick_voice": ["vline~", "osc~", "*~", "dac~"],
-            "frequency_modulation": ["osc~", "*~", "+~", "osc~"],
-        },
-        "rule": "Use only listed names for kind='object'; use message/toggle/bang/number/slider/comment for other Pd boxes.",
-        "subpatch": SUBPATCH_GUIDANCE,
-        "slider": {"kind": "slider", "label": "Pitch Hz", "minimum": 30, "maximum": 400, "value": 100},
-    }
+def list_pd_put_items(section: PutSection | None = None) -> dict:
+    """List Pd's Put menu entries, macOS shortcuts, and which this server can generate."""
+    return put_catalog(section)
+
+
+@mcp.tool()
+def list_pd_vanilla_objects(category: ObjectCategory = "all") -> dict:
+    """Look up supported Object box names. Prefer one category or use index to browse groups."""
+    catalog = object_catalog(category)
+    if category == "all":
+        catalog["subpatch"] = SUBPATCH_GUIDANCE
+        catalog["slider"] = {"kind": "slider", "label": "Pitch Hz", "minimum": 30, "maximum": 400, "value": 100}
+    return catalog
 
 
 @mcp.tool()
@@ -230,6 +232,23 @@ def create_pd_patch(
 
 
 @mcp.tool()
+def check_pd_patch(
+    path: str, checks: list[LessonCheck] | None = None, runtime: bool = False, audio: bool = False,
+) -> dict:
+    """Read a saved .pd file inside the configured directory and check the current lesson step.
+
+    Check one box or one exact cord per check. Canvas is a list of subpatch names,
+    and ports in arguments are zero-based. Partial patches do not need audio.
+    Enable runtime to load, or audio to load and check dac~ output. Use either
+    option only when the user asks to run their trusted patch in Vanilla Pd.
+    """
+    try:
+        return check_saved_patch(path, checks, runtime=runtime, audio=audio)
+    except (OSError, ValueError) as exc:
+        raise ToolError(str(exc)) from exc
+
+
+@mcp.tool()
 def explain_pd_diagram(spec: PatchSpec) -> str:
     """Explain exactly what to create and how to wire a Pure Data patch."""
     return "\n".join(_explain_canvas(spec))
@@ -269,7 +288,7 @@ def _explain_canvas(spec: PatchSpec, canvas_name: str | None = None) -> list[str
     return lines
 
 
-@mcp.resource("pd-diagrams://element-guide")
+@mcp.resource("pd-bottlerocket://element-guide")
 def element_guide() -> str:
     """The visual vocabulary used by the diagram renderer."""
     return """# Pure Data element guide
@@ -282,6 +301,20 @@ def element_guide() -> str:
 - **Thin dark cable**: control messages.
 - **Thick blue cable**: audio-rate signals, normally involving names ending in `~`.
 """
+
+
+@mcp.prompt()
+def learn_pd_patch(goal: str = "build a 5/4 kick", path: str | None = None) -> str:
+    """Guide a learner through building a patch in Pd and checking their saves."""
+    return (
+        f"Guide the user as they manually {goal} in Vanilla Pd. "
+        "Teach one construction step at a time and wait for the user to save. "
+        "Use list_pd_put_items to distinguish menu entries from names typed into Object boxes. "
+        "Use check_pd_patch to inspect their actual saved file and verify only the boxes and "
+        "cords this step needs. Report the exact inlet or outlet and what it does. "
+        "Ask the user to fix a failed check before advancing. Do not generate or edit their patch. "
+        + (f"The saved file is {path}." if path else "Ask for the saved .pd path when needed.")
+    )
 
 
 @mcp.prompt()

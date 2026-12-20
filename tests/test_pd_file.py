@@ -3,11 +3,11 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from pd_qwen4_mcp import pd_file
-from pd_qwen4_mcp.pd_validation import find_pd_binary
-from pd_qwen4_mcp.models import PatchSpec
-from pd_qwen4_mcp.pd_file import render_pd, write_pd, write_runtime_validated_pd
-from pd_qwen4_mcp.render import render_svg
+from pd_bottlerocket import pd_file
+from pd_bottlerocket.pd_validation import find_pd_binary
+from pd_bottlerocket.models import PatchSpec
+from pd_bottlerocket.pd_file import render_pd, write_pd, write_runtime_validated_pd
+from pd_bottlerocket.render import render_svg
 
 
 def test_nested_subpatch_ports_and_audio_are_validated(tmp_path, monkeypatch) -> None:
@@ -137,6 +137,14 @@ def test_serializes_executable_pd_patch_syntax() -> None:
         assert tuple(map(int, native.split()[2:4])) == tuple(map(float, svg_anchor))
     note = next(el for el in svg.iterfind(".//{*}text") if el.text == "Kick voice")
     assert f'#X text {note.attrib["x"]} {int(note.attrib["y"]) - 14} Kick voice, f 41;' in patch
+    for group in svg.findall(".//{*}g[@data-pd-id]"):
+        badge = group.find("{*}text[@class='note-badge-label']")
+        if badge is not None:
+            shape = group.find("{*}rect[@class='shape']")
+            assert shape is not None
+            x = int(shape.attrib["x"]) + int(shape.attrib["width"]) - 19
+            y = int(shape.attrib["y"]) - 16
+            assert f"#X text {x} {y} [{badge.text}];" in patch
 
 
 def test_number_value_gets_a_loadbang_initializer() -> None:

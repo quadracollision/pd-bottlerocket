@@ -1,4 +1,4 @@
-"""Persistent JSONL logging for rejected pd-diagrams MCP tool calls."""
+"""Persistent JSONL logging for rejected pd-bottlerocket MCP tool calls."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Any, Awaitable, Callable
 from pydantic import BaseModel
 
 
-DEFAULT_FAILURE_LOG = Path.home() / ".local" / "state" / "pd-diagram-mcp" / "failures.jsonl"
+DEFAULT_FAILURE_LOG = Path.home() / ".local" / "state" / "pd-bottlerocket" / "failures.jsonl"
 LOGGED_TOOLS = frozenset(
     {"create_pd_patch", "render_pd_diagram", "render_pd_template", "explain_pd_diagram"}
 )

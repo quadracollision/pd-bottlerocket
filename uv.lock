@@ -421,7 +421,7 @@ wheels = [
 ]
 
 [[package]]
-name = "pd-qwen4-mcp"
+name = "pd-bottlerocket"
 version = "0.9.0"
 source = { editable = "." }
 dependencies = [

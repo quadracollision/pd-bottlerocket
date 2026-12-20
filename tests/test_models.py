@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from pd_qwen4_mcp.models import PatchSpec
+from pd_bottlerocket.models import PatchSpec
 
 
 def _object(label: str) -> dict:

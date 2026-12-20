@@ -2,7 +2,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 
-from pd_qwen4_mcp.failure_log import log_tool_failures
+from pd_bottlerocket.failure_log import log_tool_failures
 
 
 def test_failed_render_call_is_logged_as_jsonl(tmp_path, monkeypatch) -> None:

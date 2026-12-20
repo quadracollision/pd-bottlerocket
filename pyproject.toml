@@ -1,5 +1,5 @@
 [project]
-name = "pd-qwen4-mcp"
+name = "pd-bottlerocket"
 version = "0.9.0"
 description = "A local MCP server for generating and validating Pure Data Vanilla patches"
 readme = "README.md"
@@ -10,8 +10,10 @@ dependencies = [
 ]
 
 [project.scripts]
-pd-qwen4-mcp = "pd_qwen4_mcp.server:main"
-pd-diagram-mcp = "pd_qwen4_mcp.server:main"
+pd-bottlerocket = "pd_bottlerocket.tutor:main"
+pd-bottlerocket-mcp = "pd_bottlerocket.server:main"
+pd-qwen4-mcp = "pd_bottlerocket.server:main"
+pd-diagram-mcp = "pd_bottlerocket.server:main"
 
 [dependency-groups]
 dev = [
@@ -23,7 +25,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/pd_qwen4_mcp"]
+packages = ["src/pd_bottlerocket"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

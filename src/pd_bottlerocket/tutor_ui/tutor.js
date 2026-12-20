@@ -1,0 +1,215 @@
+"use strict";
+
+const byId = id => document.getElementById(id);
+const token = document.querySelector('meta[name="tutor-token"]').content;
+const conversation = byId("conversation");
+const originalWelcome = byId("welcome").cloneNode(true);
+const state = {messages: [], checks: [], path: "", revision: "", talk: false, checking: false, epoch: 0};
+
+async function api(path, body) {
+  const options = {headers: {"X-Tutor-Token": token}};
+  if (body !== undefined) {
+    options.method = "POST";
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch(path, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "The tutor request failed.");
+  return data;
+}
+
+function watchStatus(text, type = "") {
+  const status = byId("watch-status");
+  status.textContent = text;
+  status.className = type ? "status " + type : "status";
+}
+
+function showResult(result) {
+  const region = byId("check-result");
+  const summary = document.createElement("p");
+  const passed = result.checks.filter(check => check.passed).length;
+  const boxCount = result.canvases.reduce((total, canvas) => total + canvas.boxes.length, 0);
+  const cordCount = result.canvases.reduce((total, canvas) => total + canvas.connections.length, 0);
+  summary.textContent = result.checks.length
+    ? passed + " of " + result.checks.length + " lesson checks passed."
+    : boxCount + " boxes · " + cordCount + " cords across " + result.canvases.length + " canvas" +
+      (result.canvases.length === 1 ? "." : "es.");
+  region.replaceChildren(summary);
+  const list = document.createElement("ul");
+  for (const check of result.checks) {
+    const item = document.createElement("li");
+    item.className = check.passed ? "passed" : "missing";
+    const icon = document.createElement("span");
+    icon.textContent = check.passed ? "✓" : "×";
+    icon.setAttribute("aria-hidden", "true");
+    const text = document.createElement("div");
+    text.textContent = check.label;
+    const detail = document.createElement("small");
+    detail.textContent = check.detail;
+    text.append(detail);
+    item.append(icon, text);
+    list.append(item);
+  }
+  if (list.childElementCount) region.append(list);
+  const details = [...result.errors];
+  if (result.runtime.status !== "skipped") {
+    details.push(result.runtime.status === "accepted"
+      ? "Vanilla Pd loaded this patch."
+      : result.runtime.diagnostics || "Pure Data could not load this patch.");
+  }
+  if (result.audio?.status === "audible") {
+    details.push("Audio passed · peak " + result.audio.peak.toFixed(3) +
+      " · " + (result.audio.duration_ms / 1000).toFixed(1) + " s render");
+  } else if (result.audio?.status === "failed") {
+    details.push(result.audio.diagnostics);
+  }
+  if (details.length) {
+    const text = document.createElement("p");
+    text.className = result.valid && result.runtime.status === "accepted" ? "passed" : "missing";
+    text.textContent = details.join("\n");
+    region.append(text);
+  }
+  state.revision = result.revision;
+  const ok = result.valid && passed === result.checks.length && result.audio?.status !== "failed" &&
+    !["failed", "unavailable"].includes(result.runtime.status);
+  watchStatus(ok ? "Saved patch checked" : "Needs attention", ok ? "good" : "bad");
+}
+
+async function checkPatch(runtime = false, audio = false) {
+  if (!state.path || state.checking) return;
+  state.checking = true;
+  byId("check").disabled = true;
+  byId("runtime").disabled = true;
+  byId("audio").disabled = true;
+  const path = state.path;
+  const epoch = state.epoch;
+  watchStatus(audio ? "Checking audio…" : runtime ? "Running Pd…" : "Checking…");
+  try {
+    const result = await api("/api/check", {path, checks: state.checks, runtime, audio});
+    if (epoch === state.epoch && path === state.path) showResult(result);
+  } catch (error) {
+    if (epoch === state.epoch && path === state.path) {
+      const message = document.createElement("p");
+      message.className = "missing";
+      message.textContent = error.message;
+      byId("check-result").replaceChildren(message);
+      watchStatus("Awaiting saved patch", "bad");
+    }
+  } finally {
+    state.checking = false;
+    byId("check").disabled = false;
+    byId("runtime").disabled = !state.path;
+    byId("audio").disabled = !state.path;
+  }
+}
+
+function addMessage(role, text) {
+  conversation.querySelector("#welcome")?.remove();
+  const article = document.createElement("article");
+  article.className = "message " + role;
+  article.textContent = text;
+  conversation.append(article);
+  conversation.scrollTop = conversation.scrollHeight;
+  return article;
+}
+
+async function ask(text) {
+  if (!text || state.talk) return;
+  const prompt = byId("prompt");
+  state.talk = true;
+  byId("send").disabled = true;
+  byId("review").disabled = true;
+  byId("reset").disabled = true;
+  prompt.value = "";
+  addMessage("user", text);
+  state.messages.push({role: "user", content: text});
+  const pending = addMessage("assistant", "Qwen is thinking…");
+  try {
+    const reply = await api("/api/talk", {
+      path: state.path, messages: state.messages.slice(-24), checks: state.checks,
+    });
+    pending.textContent = reply.reply;
+    state.messages.push({role: "assistant", content: reply.reply});
+    state.checks = reply.checks;
+    state.revision = "";
+    if (state.path) await checkPatch();
+  } catch (error) {
+    state.messages.pop();
+    pending.classList.add("error");
+    pending.textContent = error.message;
+    if (!prompt.value) prompt.value = text;
+  } finally {
+    state.talk = false;
+    byId("send").disabled = false;
+    byId("review").disabled = !state.path;
+    byId("reset").disabled = false;
+    conversation.scrollTop = conversation.scrollHeight;
+    prompt.focus();
+  }
+}
+
+byId("prompt-form").addEventListener("submit", event => {
+  event.preventDefault();
+  ask(byId("prompt").value.trim());
+});
+byId("prompt").addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    byId("prompt-form").requestSubmit();
+  }
+});
+conversation.addEventListener("click", event => {
+  const suggestion = event.target.closest("[data-prompt]");
+  if (suggestion) ask(suggestion.dataset.prompt);
+});
+byId("patch-form").addEventListener("submit", event => {
+  event.preventDefault();
+  state.path = byId("patch").value.trim();
+  state.revision = "";
+  byId("review").disabled = state.talk || !state.path;
+  checkPatch();
+});
+byId("runtime").addEventListener("click", () => checkPatch(true));
+byId("audio").addEventListener("click", () => checkPatch(true, true));
+byId("review").addEventListener("click", () => ask("Check my saved patch for this step. Tell me what to fix, or give me the next step if it passes."));
+byId("reset").addEventListener("click", () => {
+  state.messages = [];
+  state.checks = [];
+  state.epoch += 1;
+  state.revision = "";
+  conversation.replaceChildren(originalWelcome.cloneNode(true));
+  byId("prompt").value = "";
+  if (state.path) checkPatch();
+  byId("prompt").focus();
+});
+
+let polling = false;
+setInterval(async () => {
+  if (polling || state.checking || !state.path) return;
+  polling = true;
+  const path = state.path;
+  try {
+    const saved = await api("/api/revision?path=" + encodeURIComponent(path));
+    if (path === state.path && saved.revision !== state.revision) await checkPatch();
+  } catch (error) {
+    if (path === state.path) watchStatus("Awaiting saved patch", "bad");
+  } finally {
+    polling = false;
+  }
+}, 1800);
+
+api("/api/session").then(session => {
+  byId("workspace").textContent = session.workspace;
+  for (const path of session.files) {
+    const option = document.createElement("option");
+    option.value = path;
+    byId("patches").append(option);
+  }
+  if (session.patch) {
+    byId("patch").value = session.patch;
+    byId("patch-form").requestSubmit();
+  }
+}).catch(error => {
+  watchStatus(error.message, "bad");
+});

@@ -1,4 +1,4 @@
-# pd-qwen4-mcp
+# pd-bottlerocket
 
 I wanted to make music offline with Qwen and learn enough Pure Data to change
 the patches myself. Ask Qwen for a patch and this server writes an editable
@@ -7,7 +7,8 @@ checks the audio reaching `dac~` for silence and clipping before saving.
 
 Ask for an SVG too if you want a diagram to keep beside the patch while you edit.
 The diagram uses the same box positions as the patch and adds comments about
-what each part does.
+what each part does. A numbered comment has a matching label beside its box
+in both views.
 
 ## Examples
 
@@ -25,8 +26,8 @@ Open a `.pd` file in Vanilla Pd, turn on DSP, and click **start** or **play**.
 Install Vanilla Pd and `uv`, then run:
 
 ```sh
-git clone https://github.com/quadracollision/pd-qwen4-mcp.git
-cd pd-qwen4-mcp
+git clone https://github.com/quadracollision/pd-bottlerocket.git
+cd pd-bottlerocket
 uv sync
 ```
 
@@ -36,9 +37,9 @@ Add this server to `~/.qwen/settings.json`. Use the full path from
 ```json
 {
   "mcpServers": {
-    "pd-qwen4-mcp": {
+    "pd-bottlerocket": {
       "command": "/absolute/path/to/uv",
-      "args": ["--directory", "/absolute/path/to/pd-qwen4-mcp", "run", "--offline", "pd-qwen4-mcp"]
+      "args": ["--directory", "/absolute/path/to/pd-bottlerocket", "run", "--offline", "pd-bottlerocket-mcp"]
     }
   }
 }
@@ -60,11 +61,40 @@ If you're calling the tool directly, use `kind: "subpatch"` with a name in
 `label` and a child graph in `patch`. Inside the child graph, list the inlet
 and outlet objects in port order. Each list starts at port 0.
 
+## Learn by building in Pd
+
+With your local Qwen server running, open the tutor:
+
+```sh
+uv run --offline pd-bottlerocket
+```
+
+Ask Qwen for a lesson in the browser. Build the step in Pd, save the file, and
+select it in **Patch check**. The tutor checks the saved file again when you
+save. **Ask Qwen to review** sends the current results back to the tutor.
+Use **Run in Pd** to try loading your patch and **Check audio** when you have
+an output. Those two buttons run the patch in a separate Pd process. Automatic
+checks only read the file.
+
+Use `--workspace /path/to/patches` for a different save directory. The tutor uses
+the local oMLX endpoint at `http://127.0.0.1:8000/v1` by default. Set
+`PD_TUTOR_QWEN_URL`, `PD_TUTOR_MODEL`, or `PD_TUTOR_API_KEY` to use another
+local OpenAI-compatible setup.
+
+In Qwen Code, use the `learn_pd_patch` prompt and have Qwen call
+`check_pd_patch` on each save. Paths are relative to `PD_DIAGRAM_OUTPUT_DIR`,
+or can be absolute paths inside that directory.
+
+`list_pd_put_items` covers Pd's Put menu, including shortcuts and which items
+the server can generate. For names typed into an Object box, use
+`list_pd_vanilla_objects` with a category such as `timing`, `oscillators`, or
+`effects`. Use `index` to see the available categories.
+
 ## Settings
 
 - `PD_DIAGRAM_PD_BINARY` points to the Pd executable if it isn't found automatically.
 - `PD_DIAGRAM_OUTPUT_DIR` changes where patches and diagrams are saved.
 - `PD_DIAGRAM_FAILURE_LOG` changes the log path. Failed patch, render, and explanation
-  calls default to `~/.local/state/pd-diagram-mcp/failures.jsonl`.
+  calls default to `~/.local/state/pd-bottlerocket/failures.jsonl`.
 
 Run the tests with `uv run pytest`.

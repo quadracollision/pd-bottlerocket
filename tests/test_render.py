@@ -5,11 +5,11 @@ from xml.etree import ElementTree as ET
 import pytest
 from pydantic import ValidationError
 
-from pd_qwen4_mcp.models import PatchSpec
-from pd_qwen4_mcp import render
-from pd_qwen4_mcp.diagram_layout import Box, patch_cords, positions
-from pd_qwen4_mcp.render import open_diagram, render_svg, write_svg
-from pd_qwen4_mcp.templates import get_template
+from pd_bottlerocket.models import PatchSpec
+from pd_bottlerocket import render
+from pd_bottlerocket.diagram_layout import Box, patch_cords, positions
+from pd_bottlerocket.render import open_diagram, render_svg, write_svg
+from pd_bottlerocket.templates import get_template
 
 
 def test_kick_template_visually_distinguishes_element_types() -> None:

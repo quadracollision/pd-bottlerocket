@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="tutor-token" content="__TUTOR_TOKEN__">
+  <title>pd-bottlerocket</title>
+  <link rel="stylesheet" href="/tutor.css">
+  <script src="/tutor.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 26 26"><path d="M4 4h9v7H4zM13 16h9v7h-9zM8.5 11v3h9v2"/></svg></span><h1>pd-bottlerocket</h1></div>
+    <span class="model-status"><span></span> Local Qwen</span>
+  </header>
+  <main>
+    <section class="lesson" aria-labelledby="lesson-title">
+      <div class="pane-header"><h2 id="lesson-title">Lesson</h2><button class="text-button" id="reset" type="button">New lesson</button></div>
+      <div id="conversation" class="conversation" aria-live="polite">
+        <div id="welcome">
+          <h3>What are you building?</h3>
+          <p>Ask Qwen for one step at a time. Build it in Pd, then save to check your patch.</p>
+          <div class="suggestions">
+            <button type="button" data-prompt="Teach me to build a 5/4 kick in Vanilla Pd. Start with the clock and give me one step at a time.">Build a 5/4 kick <span aria-hidden="true">↗</span></button>
+            <button type="button" data-prompt="Teach me how to make a detuned pad in Vanilla Pd. Give me one step at a time.">Make a detuned pad <span aria-hidden="true">↗</span></button>
+          </div>
+        </div>
+      </div>
+      <form id="prompt-form" class="composer">
+        <label class="visually-hidden" for="prompt">Ask Qwen about this patch</label>
+        <textarea id="prompt" rows="2" maxlength="5000" placeholder="Ask Qwen about this patch…" required></textarea>
+        <button id="send" type="submit">Send</button>
+      </form>
+    </section>
+    <aside class="checker" aria-labelledby="checker-title">
+      <div class="pane-header"><h2 id="checker-title">Patch check</h2><span id="watch-status" class="status">No file selected</span></div>
+      <form id="patch-form">
+        <label for="patch">Saved Pd file</label>
+        <div class="file-line">
+          <input id="patch" list="patches" placeholder="my-patch.pd" autocomplete="off" spellcheck="false" required>
+          <datalist id="patches"></datalist>
+          <button id="check" type="submit">Check</button>
+        </div>
+        <p id="workspace" class="workspace"></p>
+      </form>
+      <div id="check-result" class="check-result" aria-live="polite"><p>Save a patch in Pd and select it here. Each save is checked automatically.</p></div>
+      <footer class="checker-actions">
+        <button id="runtime" class="text-button" type="button" title="Load your trusted patch in Pd" disabled>Run in Pd</button>
+        <button id="audio" class="text-button" type="button" title="Load your trusted patch and measure its audio" disabled>Check audio</button>
+        <button id="review" class="text-button" type="button" disabled>Ask Qwen to review</button>
+      </footer>
+    </aside>
+  </main>
+</body>
+</html>

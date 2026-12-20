@@ -109,6 +109,9 @@ def _render_canvas(spec: PatchSpec, name: str | None = None) -> str:
         # Pd text is positioned by its top edge, SVG text by its baseline.
         if line.source_id is None:
             lines.append(f"#X text {line.x} {line.baseline - 14} {_escape_pd(line.text)};")
+    for node_id, number in layout.note_numbers.items():
+        box = layout.boxes[node_id]
+        lines.append(f"#X text {int(box.right) - 19} {int(box.y) - 16} [{number}];")
     for edge in spec.connections:
         lines.append(
             f"#X connect {indexes[edge.source]} {edge.outlet} "
