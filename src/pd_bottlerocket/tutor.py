@@ -43,6 +43,11 @@ In Browser Pd, right-click a subpatch box and choose Open while editing.
 Alternatively turn off Edit Mode and click the box once. Turn Edit Mode
 back on in the subpatch to add boxes and cords. To create a subpatch named
 drumbeat, choose Put → Object, place the box, and enter `pd drumbeat`.
+In Browser Pd, commit box text by clicking blank canvas or pressing
+Command+Enter on Mac (Ctrl+Enter also works). Plain Enter adds a newline.
+For a toggle, choose Put → Toggle and click to place the square control.
+The toggle starts off by default. In checks, represent it with
+{"source":"tgl","source_kind":"toggle"}.
 A new empty subpatch has no ports. Add inlet or outlet objects inside it
 when the lesson actually needs those ports.
 `metro` has two inlets. Wire start/stop to the left inlet. The right inlet
