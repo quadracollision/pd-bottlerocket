@@ -11,7 +11,6 @@ const referenceHelp = byId("reference-help");
 const referenceHelpContent = byId("reference-help-content");
 const referenceHelpDownload = byId("reference-help-download");
 const chat = byId("lesson-chat");
-const chatVisibility = byId("chat-visibility");
 const editorPane = byId("editor-pane");
 const editorFrame = byId("pd-editor");
 const blankPatch = {name: "untitled.pd", text: "#N canvas 80 80 720 480 12;\n"};
@@ -163,26 +162,9 @@ editorResize?.addEventListener("keydown", event => {
   resizeEditor(width + offset[0] * step, height + offset[1] * step);
 });
 
-function showChat(visible, focus = true) {
-  chat.hidden = !visible;
-  chatVisibility.checked = visible;
-  if (!focus) return;
-  if (visible) {
-    byId("prompt").focus();
-  } else {
-    byId("settings-open").focus();
-  }
-}
-
-showChat(!window.matchMedia("(max-width: 820px)").matches, false);
-chatVisibility.addEventListener("change", () => showChat(chatVisibility.checked, false));
-byId("chat-close").addEventListener("click", () => showChat(false));
-chat.addEventListener("keydown", event => {
-  if (event.key === "Escape") showChat(false);
-});
-
 const layoutKey = "pd-bottlerocket-layout";
 const panelChoices = [...settings.querySelectorAll("[data-panel]")];
+const chatLayout = settings.querySelector('[data-panel="lesson-chat"]');
 let layout;
 try {
   layout = JSON.parse(localStorage.getItem(layoutKey));
@@ -190,27 +172,59 @@ try {
   // Keep the default positions when storage is unavailable.
 }
 let panelOrder = 1;
+
+function updatePanelVisibility(panel) {
+  panel.hidden = panel.hasAttribute("data-layout-hidden") ||
+    (panel === referencePane && referencePanel.hidden) ||
+    (panel === editorPane && !editorFrame.hasAttribute("src"));
+}
+
+function setPanelMode(choice, mode) {
+  const panel = byId(choice.dataset.panel);
+  choice.value = mode;
+  panel.toggleAttribute("data-layout-hidden", mode === "hide");
+  if (mode !== "hide") {
+    const floating = mode === "float";
+    if (panel.classList.contains("floating") !== floating) {
+      panel.classList.toggle("floating", floating);
+      panel.style.removeProperty("width");
+      panel.style.removeProperty("height");
+    }
+    if (floating) panel.style.setProperty("--panel-order", ++panelOrder);
+  }
+  updatePanelVisibility(panel);
+}
+
+function savePanelLayout() {
+  try {
+    localStorage.setItem(layoutKey, JSON.stringify(Object.fromEntries(
+      panelChoices.map(choice => [choice.dataset.panel, choice.value]),
+    )));
+  } catch {
+    // The chosen layout still applies in this tab.
+  }
+}
+
+function showChat(visible) {
+  if (visible && chatLayout.value !== "hide") {
+    if (chat.classList.contains("floating")) chat.style.setProperty("--panel-order", ++panelOrder);
+  } else {
+    setPanelMode(chatLayout, visible ? (chat.classList.contains("floating") ? "float" : "dock") : "hide");
+    savePanelLayout();
+  }
+  byId(visible ? "prompt" : "settings-open").focus();
+}
+
 for (const choice of panelChoices) {
   const panel = byId(choice.dataset.panel);
   const handle = panel.querySelector("[data-drag]");
-  const mode = layout?.[panel.id];
-  if (mode === "float" || mode === "dock") choice.value = mode;
-  panel.classList.toggle("floating", choice.value === "float");
-  if (panel === chat && mode === "dock") showChat(true, false);
+  const stored = layout?.[panel.id];
+  const fallback = panel === chat && window.matchMedia("(max-width: 820px)").matches ? "hide" : choice.value;
+  const mode = ["float", "dock", "hide"].includes(stored) ? stored : fallback;
+  setPanelMode(choice, mode);
   choice.addEventListener("change", () => {
-    const floating = choice.value === "float";
-    panel.classList.toggle("floating", floating);
-    panel.style.removeProperty("width");
-    panel.style.removeProperty("height");
-    if (floating) panel.style.setProperty("--panel-order", ++panelOrder);
-    if (panel === chat) showChat(true, false);
-    try {
-      localStorage.setItem(layoutKey, JSON.stringify(Object.fromEntries(
-        panelChoices.map(field => [field.dataset.panel, field.value]),
-      )));
-    } catch {
-      // The chosen layout still applies in this tab.
-    }
+    setPanelMode(choice, choice.value);
+    savePanelLayout();
   });
   panel.addEventListener("pointerdown", () => {
     if (panel.classList.contains("floating")) panel.style.setProperty("--panel-order", ++panelOrder);
@@ -222,6 +236,10 @@ for (const choice of panelChoices) {
     trackPanelGesture(event, "dragging-panel", (dx, dy) => positionPanel(panel, bounds.left + dx, bounds.top + dy));
   });
 }
+byId("chat-close").addEventListener("click", () => showChat(false));
+chat.addEventListener("keydown", event => {
+  if (event.key === "Escape") showChat(false);
+});
 window.addEventListener("resize", () => {
   for (const panel of document.querySelectorAll(".floating:not([hidden])")) {
     if (!panel.style.getPropertyValue("--panel-left")) continue;
@@ -416,7 +434,7 @@ function updateReference(canvases, newStep = false) {
   const wasHidden = referencePanel.hidden;
   referenceCanvases = canvases || [];
   referencePanel.hidden = !referenceCanvases.length;
-  referencePane.hidden = referencePanel.hidden;
+  updatePanelVisibility(referencePane);
   select.hidden = referenceCanvases.length < 2;
   select.replaceChildren(...referenceCanvases.map((canvas, index) => new Option(canvas.title, index)));
   const retained = referenceCanvases.findIndex(canvas => canvas.title === previous);
@@ -519,8 +537,8 @@ async function loadInitialPatch(path) {
 
 function mountEditor() {
   document.body.classList.add("with-editor");
-  editorPane.hidden = false;
   editorFrame.src = editorFrame.dataset.src;
+  updatePanelVisibility(editorPane);
 }
 
 function openPairingSettings() {

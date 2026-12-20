@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="tutor-token" content="__TUTOR_TOKEN__">
   <title>pd-bottlerocket</title>
-  <link rel="stylesheet" href="./tutor.css?v=447a3190f085">
-  <script src="./tutor.js?v=a4707caa28bc" defer></script>
+  <link rel="stylesheet" href="./tutor.css?v=6ac9a757f531">
+  <script src="./tutor.js?v=f2878522085b" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -104,20 +104,25 @@
     </label>
     <fieldset class="layout-settings">
       <legend>Panel layout</legend>
-      <label>Show lesson chat
-        <input id="chat-visibility" type="checkbox" aria-controls="lesson-chat" checked>
-      </label>
       <label>Lesson chat
-        <select data-panel="lesson-chat"><option value="dock">Docked</option><option value="float" selected>Floating</option></select>
+        <select data-panel="lesson-chat" aria-controls="lesson-chat">
+          <option value="dock">Docked</option><option value="float" selected>Floating</option><option value="hide">Hidden</option>
+        </select>
       </label>
       <label>Patch check
-        <select data-panel="checker"><option value="dock">Docked</option><option value="float">Floating</option></select>
+        <select data-panel="checker" aria-controls="checker">
+          <option value="dock">Docked</option><option value="float">Floating</option><option value="hide">Hidden</option>
+        </select>
       </label>
       <label>Reference patch
-        <select data-panel="reference-pane"><option value="dock">Docked</option><option value="float">Floating</option></select>
+        <select data-panel="reference-pane" aria-controls="reference-pane">
+          <option value="dock">Docked</option><option value="float">Floating</option><option value="hide">Hidden</option>
+        </select>
       </label>
       <label>Pd editor
-        <select data-panel="editor-pane"><option value="dock">Docked</option><option value="float">Floating</option></select>
+        <select data-panel="editor-pane" aria-controls="editor-pane">
+          <option value="dock">Docked</option><option value="float">Floating</option><option value="hide">Hidden</option>
+        </select>
       </label>
     </fieldset>
   </dialog>
