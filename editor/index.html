@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Pure Data for Browser</title>
+  <link rel="preload" href="./engine/DejaVuSansMono-Bold.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main class="workspace" id="workspace">
+    <section class="pd-window patch-panel" id="patch-window" aria-labelledby="patch-window-title" hidden>
+      <header class="window-titlebar">
+        <span class="window-title" id="patch-window-title">Pure Data</span>
+      </header>
+      <div id="graph" class="graph" tabindex="-1">
+        <div id="plane" class="plane">
+          <canvas id="cords" class="pd-cords" aria-hidden="true"></canvas>
+          <div id="nodes" class="pd-nodes"></div>
+        </div>
+      </div>
+      <div id="source-panel" class="source-panel" hidden>
+        <label class="sr-only" for="source">Patch source</label>
+        <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+        <div class="source-actions">
+          <button id="apply" class="primary">Apply source</button>
+          <button id="check-source">Check source</button>
+          <button id="test-source" data-library>Test draft</button>
+          <button id="run-source" data-library>Run draft…</button>
+          <button id="view-source-error" hidden>View companion source</button>
+          <div id="companion-source-controls" class="companion-source-controls" hidden>
+            <label for="companion-source-file">Companion patch</label>
+            <select id="companion-source-file"></select>
+            <button id="edit-companion-source" type="button">Edit</button>
+          </div>
+          <div id="source-check-status" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+      <button class="window-resize" type="button" aria-label="Resize patch window"></button>
+    </section>
+    <section class="pd-window console" id="pd-console" aria-label="Pd console" hidden>
+      <header class="window-titlebar">
+        <span class="window-title" id="console-title">Pd</span>
+        <button class="window-close" id="console-close" type="button" aria-label="Hide Pd console">×</button>
+      </header>
+      <div class="console-bar">
+        <div class="console-filter">
+          <label for="console-level">Log:</label>
+          <div class="console-level">
+            <span id="console-level-value" aria-hidden="true">2</span>
+            <select id="console-level">
+              <option value="0">0 fatal</option>
+              <option value="1">1 error</option>
+              <option value="2" selected>2 normal</option>
+              <option value="3">3 debug</option>
+              <option value="4">4 all</option>
+            </select>
+          </div>
+        </div>
+        <span id="console-audio">Audio off</span>
+        <label class="console-dsp"><input id="console-dsp" type="checkbox" disabled> DSP</label>
+      </div>
+      <pre id="log" aria-live="polite"></pre>
+      <button class="window-resize" type="button" aria-label="Resize Pd console"></button>
+    </section>
+    <section class="pd-window find-window" id="find-window" role="dialog" aria-label="Find" hidden>
+      <header class="window-titlebar">
+        <span class="window-title">Find</span>
+        <button class="window-close" id="find-close-window" type="button" aria-label="Close Find window">×</button>
+      </header>
+      <form id="find-form">
+        <label id="find-result" for="find-text" aria-live="polite">Search in Pd window for:</label>
+        <input id="find-text" type="text" aria-label="Search text" autocomplete="off" spellcheck="false" required>
+        <div class="find-actions">
+          <label><input id="find-whole" type="checkbox"> Match whole word only</label>
+          <button type="button" id="find-close">Close</button>
+          <button type="submit" id="find-submit">Find</button>
+        </div>
+      </form>
+    </section>
+    <div class="sr-only" id="status" role="status">Loading the Pd engine…</div>
+  </main>
+  <template id="subpatch-window">
+    <section class="pd-window patch-panel subpatch-window">
+      <header class="window-titlebar">
+        <span class="window-title"></span>
+        <button class="window-close" type="button" aria-label="Close subpatch window">×</button>
+      </header>
+      <div class="graph" tabindex="-1">
+        <div class="plane">
+          <canvas class="pd-cords" aria-hidden="true"></canvas>
+          <div class="pd-nodes"></div>
+        </div>
+      </div>
+      <button class="window-resize" type="button" aria-label="Resize subpatch window"></button>
+    </section>
+  </template>
+  <div id="pd-menu-popups">
+    <div class="menu-panel" data-menu="File" hidden>
+      <button id="new" aria-keyshortcuts="Control+N Meta+N">New <span class="menu-key" aria-hidden="true">Ctrl+N</span></button>
+      <button id="open" aria-keyshortcuts="Control+O Meta+O">Open <span class="menu-key" aria-hidden="true">Ctrl+O</span></button>
+      <button id="open-pd-source">Paste Pd patch...</button>
+      <button id="open-workflow-json" data-library>Paste workflow JSON...</button>
+      <hr data-patch-command>
+      <button id="download" data-patch-command aria-keyshortcuts="Control+S Meta+S">Save <span class="menu-key" aria-hidden="true">Ctrl+S</span></button>
+      <button id="save-as" data-patch-command aria-keyshortcuts="Shift+Control+S Shift+Meta+S">Save As... <span class="menu-key" aria-hidden="true">Shift+Ctrl+S</span></button>
+      <hr data-patch-command>
+      <button id="folder">Open folder</button>
+      <button id="download-project" data-patch-command>Save project</button>
+    </div>
+    <div class="menu-panel" data-menu="Edit" hidden>
+      <button id="undo" data-patch-command disabled aria-keyshortcuts="Control+Z Meta+Z"><span id="undo-label">Undo</span><span class="menu-key" aria-hidden="true">Ctrl+Z</span></button>
+      <button id="redo" data-patch-command disabled aria-keyshortcuts="Shift+Control+Z Shift+Meta+Z"><span id="redo-label">Redo</span><span class="menu-key" aria-hidden="true">Shift+Ctrl+Z</span></button>
+      <hr data-patch-command>
+      <button id="cut" data-patch-command disabled aria-keyshortcuts="Control+X Meta+X">Cut <span class="menu-key" aria-hidden="true">Ctrl+X</span></button>
+      <button id="copy" data-patch-command disabled aria-keyshortcuts="Control+C Meta+C">Copy <span class="menu-key" aria-hidden="true">Ctrl+C</span></button>
+      <button id="paste" data-patch-command disabled aria-keyshortcuts="Control+V Meta+V">Paste <span class="menu-key" aria-hidden="true">Ctrl+V</span></button>
+      <button id="paste-replace" data-patch-command disabled>Paste Replace</button>
+      <hr data-patch-command>
+      <button id="select-all" data-patch-command disabled aria-keyshortcuts="Control+A Meta+A">Select All <span class="menu-key" aria-hidden="true">Ctrl+A</span></button>
+      <hr data-patch-command>
+      <button id="duplicate" data-patch-command disabled aria-keyshortcuts="Control+D Meta+D">Duplicate <span class="menu-key" aria-hidden="true">Ctrl+D</span></button>
+      <button id="tidy" data-patch-command disabled aria-keyshortcuts="Shift+Control+R Shift+Meta+R">Tidy Up <span class="menu-key" aria-hidden="true">Ctrl+Shift+R</span></button>
+      <button id="connect-selection" data-patch-command disabled aria-keyshortcuts="Control+K Meta+K">(Dis)Connect Selection <span class="menu-key" aria-hidden="true">Ctrl+K</span></button>
+      <button id="triggerize" data-patch-command disabled aria-keyshortcuts="Control+T Meta+T">Triggerize <span class="menu-key" aria-hidden="true">Ctrl+T</span></button>
+      <button id="edit-selected" data-patch-command disabled>Edit box</button>
+      <button id="edit-config" data-library data-patch-command disabled>Edit settings</button>
+      <button id="canvas-properties" data-patch-command>Canvas properties</button>
+      <button id="remove" data-patch-command disabled>Delete box</button>
+      <hr data-patch-command>
+      <button id="font">Font</button>
+      <button id="zoom-in" data-patch-command disabled aria-keyshortcuts="Control++ Meta++">Zoom In <span class="menu-key" aria-hidden="true">Ctrl++</span></button>
+      <button id="zoom-out" data-patch-command disabled aria-keyshortcuts="Control+- Meta+-">Zoom Out <span class="menu-key" aria-hidden="true">Ctrl+-</span></button>
+      <hr>
+      <button id="clear-console">Clear Console</button>
+      <hr data-patch-command>
+      <button id="edit" data-patch-command aria-pressed="false">Edit Mode</button>
+    </div>
+    <div class="menu-panel" data-menu="Put" hidden></div>
+    <div class="menu-panel" data-menu="Find" hidden>
+      <button id="show-find" aria-keyshortcuts="Control+F Meta+F">Find... <span class="menu-key" aria-hidden="true">Ctrl+F</span></button>
+      <button id="find-again" data-patch-command aria-keyshortcuts="Control+G Meta+G" disabled>Find Again <span class="menu-key" aria-hidden="true">Ctrl+G</span></button>
+      <button id="find-last-error">Find Last Error</button>
+    </div>
+    <div class="menu-panel" data-menu="Media" hidden>
+      <button id="audio" aria-pressed="false"><span id="audio-label">Start audio</span></button>
+      <button id="microphone" aria-pressed="false">Mic</button>
+      <details class="level-panel">
+        <summary>Audio output</summary>
+        <div class="meter-row"><span>L</span><meter id="left" aria-label="Left peak" min="0" max="1" value="0"></meter></div>
+        <div class="meter-row"><span>R</span><meter id="right" aria-label="Right peak" min="0" max="1" value="0"></meter></div>
+        <div id="format" class="technical"></div>
+      </details>
+      <details id="midi-settings" class="asset-panel" hidden>
+        <summary>MIDI</summary>
+        <button id="midi-enable">Enable MIDI</button>
+        <div id="midi-ports" hidden>
+          <label for="midi-input">Input</label>
+          <select id="midi-input"></select>
+          <label for="midi-output">Output</label>
+          <select id="midi-output"></select>
+        </div>
+      </details>
+    </div>
+    <div class="menu-panel" data-menu="Window" hidden>
+      <button id="toggle-console" aria-controls="pd-console" aria-expanded="false">Pd console</button>
+      <button id="parent-window" disabled>Parent Window</button>
+      <hr>
+      <div id="open-windows" aria-label="Open patch windows"></div>
+      <section id="project-files" hidden>
+        <h2>Project patches</h2>
+        <div id="project-list"></div>
+      </section>
+    </div>
+    <div class="menu-panel" data-menu="Tools" hidden>
+      <button id="graph-tab" aria-pressed="true">Patch</button>
+      <button id="source-tab" aria-pressed="false">Source</button>
+      <button id="send-data" data-library data-patch-command>Send data...</button>
+      <button id="data-results" data-library data-patch-command>Data results...</button>
+      <button id="test-pd-patch" data-library data-patch-command>Test Pd patch...</button>
+      <button id="run-workflow" data-library hidden>Run workflow...</button>
+      <button id="test-workflow" data-library hidden>Test open workflow</button>
+      <button id="workflow-report" data-library hidden>Last workflow report...</button>
+      <button id="workflow-manifest" data-library hidden>Original workflow JSON...</button>
+      <details id="assets" class="asset-panel">
+        <summary>Project files</summary>
+        <button id="add-project-files" data-patch-command>Add files...</button>
+        <button id="refresh-assets">Refresh</button>
+        <div id="asset-list"></div>
+      </details>
+    </div>
+    <div class="menu-panel" data-menu="Help" hidden>
+      <h2>Build musical devices</h2>
+      <button class="example" data-example="first-voice">First voice</button>
+      <button class="example" data-example="pluck-synth">Pluck synth</button>
+      <button class="example" data-example="kick-drum">Kick drum</button>
+      <button class="example" data-example="bass-sequencer">Eight-step bass sequencer</button>
+      <button class="example" data-example="noise-percussion">Filtered noise percussion</button>
+      <button class="example" data-example="echo-pedal">Echo pedal</button>
+      <button class="example" data-example="one-shot-sampler">One-shot sampler</button>
+      <button class="example" data-example="midi-mini-synth">MIDI mini-synth</button>
+      <h2>More musical devices</h2>
+      <button class="example" data-example="filter-synth">Filter synth</button>
+      <button class="example" data-example="drum-machine">Three-track drum machine</button>
+      <button class="example" data-example="chord-synth">Chord synth</button>
+      <button class="example" data-example="tremolo-pedal">Tremolo pedal</button>
+      <button class="example" data-example="glide-bass">Glide bass</button>
+      <button class="example" data-example="loop-player">Loop player</button>
+      <button class="example" data-example="stereo-mixer">Stereo mixer</button>
+      <button class="example" data-example="generative-melody">Generative melody box</button>
+      <h2>Other examples</h2>
+      <button class="example" data-example="clocked-sequence">Clocked sequence</button>
+      <button class="example" data-example="graph-on-parent">Graph on parent</button>
+      <button class="example" data-example="native-controls">Pd controls</button>
+      <button class="example" data-example="scalar-data">Pd data structures</button>
+      <div data-library>
+      <button class="example" data-example="people-columns">Extract names and cities</button>
+      <button class="example" data-example="order-columns">Order columns in native Pd</button>
+      <button class="example" data-example="order-units">Convert order cases to units</button>
+      <button class="example" data-example="order-summary">Summarize order line items</button>
+      <button class="example" data-example="account-balances">Keep running account balances</button>
+      <button class="example" data-example="bounded-factorial">Compute a factorial with a bounded loop</button>
+      <button class="example" data-example="invoice-totals">Calculate invoice line totals</button>
+      <button class="example" data-example="order-routing">Route orders by status</button>
+      <button class="example" data-example="payment-fields">Unpack and rebuild payment records</button>
+      <button class="example" data-example="order-validation">Validate nested order records</button>
+      <button class="example" data-example="product-ranking">Rank products and look up prices</button>
+      <button class="example" data-example="contact-migration">Migrate a contact record</button>
+      <button class="example" data-example="team-metrics">Pivot team metrics into a table</button>
+      <button class="example" data-example="moving-average">Calculate a moving average</button>
+      <button class="example" data-example="stream-catalog">Stream a CSV into a TSV</button>
+      <button class="example" data-example="sales-report">Build a sales report</button>
+      <button class="example" data-example="reducer-self-test">Run a native Pd self-test</button>
+      <button class="example" data-example="live-row-input">Transform live input rows</button>
+      <button class="example" data-example="deduplicate-orders" data-former-example="data-deduplicate-orders.pd-flow.json">Deduplicate an order file</button>
+      <button class="example" data-example="compare-catalogs" data-former-example="data-compare-catalogs.pd-flow.json">Compare product catalogs</button>
+      <button class="example" data-example="customer-balance">Look up a customer balance</button>
+      <button class="example" data-example="customer-orders">Join orders and customers</button>
+      <button class="example" data-example="render-tone">Render a native Pd tone</button>
+      <button class="example" data-example="invoice-shared">Reuse a function across Pd boxes</button>
+      <h2>JSON manifest examples</h2>
+      <button class="example" data-example="data-transform.pd-flow.json">Data transformations</button>
+      <button class="example" data-example="data-order-file.pd-flow.json">Validate an order file</button>
+      <button class="example" data-example="data-columns.pd-flow.json">Parameterized subflows</button>
+      <button class="example" data-example="data-order-request.pd-flow.json">Runtime inputs</button>
+      <button class="example" data-example="data-render-tone.pd-flow.json">Render a tone from JSON</button>
+      <button class="example" data-example="data-native-abstraction.pd-flow.json">Workflow with a Pd abstraction</button>
+      </div>
+    </div>
+  </div>
+  <input id="directory" type="file" webkitdirectory multiple hidden>
+  <input id="project-file-picker" type="file" multiple hidden>
+  <div class="canvas-popup" id="canvas-popup" role="menu" aria-label="Graph actions" hidden>
+    <button id="popup-properties" type="button" role="menuitem">Properties</button>
+    <button id="popup-open" type="button" role="menuitem">Open</button>
+  </div>
+  <dialog id="box-editor" aria-labelledby="box-editor-title">
+    <form id="box-editor-form">
+      <h2 id="box-editor-title">Edit settings</h2>
+      <label id="box-editor-label" for="box-editor-text">Settings file</label>
+      <textarea id="box-editor-text" rows="8" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <p id="box-editor-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="box-editor-cancel" type="button">Cancel</button>
+        <button id="box-editor-apply" class="primary" type="submit">Apply</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="paste-workflow-dialog" class="workflow-dialog" aria-labelledby="paste-workflow-title">
+    <form id="paste-workflow-form">
+      <h2 id="paste-workflow-title">Paste workflow JSON</h2>
+      <label id="paste-workflow-label" for="paste-workflow-text">Workflow manifest</label>
+      <textarea id="paste-workflow-text" rows="12" spellcheck="false" autocapitalize="off" autocomplete="off" required></textarea>
+      <label id="paste-pd-path-label" for="paste-pd-path" hidden>Patch path</label>
+      <input id="paste-pd-path" type="text" value="untitled.pd" spellcheck="false" autocapitalize="off" autocomplete="off" hidden>
+      <label for="paste-workflow-files">Companion files (optional)</label>
+      <input id="paste-workflow-files" type="file" multiple>
+      <label for="paste-workflow-folder">Companion folder (optional)</label>
+      <input id="paste-workflow-folder" type="file" webkitdirectory multiple>
+      <p id="paste-workflow-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="paste-workflow-cancel" type="button">Cancel</button>
+        <button id="paste-workflow-submit" class="primary" type="submit">Open patch</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="send-data-dialog" class="workflow-dialog" aria-labelledby="send-data-title">
+    <form id="send-data-form">
+      <h2 id="send-data-title">Send data</h2>
+      <label for="send-data-receiver">Pd receiver</label>
+      <input id="send-data-receiver" type="text" list="live-receiver-options" required spellcheck="false" autocapitalize="off" autocomplete="off">
+      <datalist id="live-receiver-options"></datalist>
+      <label for="send-data-value">JSON value</label>
+      <textarea id="send-data-value" rows="8" required spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <p id="send-data-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="send-data-cancel" type="button">Cancel</button>
+        <button id="send-data-submit" class="primary" type="submit">Send</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="native-test-dialog" class="workflow-dialog" aria-labelledby="native-test-title">
+    <form id="native-test-form">
+      <h2 id="native-test-title">Test Pd patch</h2>
+      <label for="native-test-trigger">Trigger receiver</label>
+      <input id="native-test-trigger" type="text" list="test-receiver-options" value="test" required spellcheck="false" autocapitalize="off" autocomplete="off">
+      <datalist id="test-receiver-options"></datalist>
+      <label for="native-test-values">Expected results (JSON)</label>
+      <textarea id="native-test-values" rows="8" required spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <label for="native-test-outputs">Output files (optional, one path per line)</label>
+      <textarea id="native-test-outputs" rows="2" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <label for="native-test-ticks">Pd ticks after the trigger</label>
+      <input id="native-test-ticks" type="number" value="0" min="0" step="1" required>
+      <p id="native-test-status" role="status" hidden></p>
+      <p id="native-test-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="native-test-cancel" type="button">Cancel</button>
+        <button id="native-test-submit" class="primary" type="submit">Run test</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="data-results-dialog" class="workflow-dialog" aria-labelledby="data-results-title">
+    <form method="dialog">
+      <h2 id="data-results-title">Data results</h2>
+      <label for="data-results-text">Named results</label>
+      <textarea id="data-results-text" rows="12" readonly spellcheck="false"></textarea>
+      <p id="data-results-status" role="status" hidden></p>
+      <div class="dialog-actions">
+        <button id="data-results-refresh" type="button">Refresh</button>
+        <button id="data-results-copy" class="primary" type="button">Copy JSON</button>
+        <button type="submit">Close</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="source-error-dialog" class="workflow-dialog" aria-labelledby="source-error-title">
+    <form method="dialog">
+      <h2 id="source-error-title">Companion source</h2>
+      <label id="source-error-path" for="source-error-text"></label>
+      <textarea id="source-error-text" rows="12" wrap="off" spellcheck="false"></textarea>
+      <div class="dialog-actions">
+        <button id="discard-companion-draft" type="button" hidden>Discard draft</button>
+        <button type="submit">Close</button>
+        <button id="keep-companion-draft" class="primary" type="button">Keep draft</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="workflow-report-dialog" class="workflow-dialog" aria-labelledby="workflow-report-title">
+    <form method="dialog">
+      <h2 id="workflow-report-title">Last workflow report</h2>
+      <label for="workflow-report-text">JSON report</label>
+      <textarea id="workflow-report-text" rows="12" readonly spellcheck="false"></textarea>
+      <p id="workflow-report-status" role="status" hidden></p>
+      <div class="dialog-actions">
+        <button type="submit">Close</button>
+        <button id="workflow-report-copy" class="primary" type="button">Copy JSON</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="workflow-manifest-dialog" class="workflow-dialog" aria-labelledby="workflow-manifest-title">
+    <form method="dialog">
+      <h2 id="workflow-manifest-title">Original workflow JSON</h2>
+      <label id="workflow-manifest-path" for="workflow-manifest-text">Workflow manifest</label>
+      <textarea id="workflow-manifest-text" rows="12" readonly spellcheck="false"></textarea>
+      <p id="workflow-manifest-status" role="status" hidden></p>
+      <div class="dialog-actions">
+        <button type="submit">Close</button>
+        <button id="workflow-manifest-copy" class="primary" type="button">Copy JSON</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="workflow-dialog" class="workflow-dialog" aria-labelledby="workflow-title">
+    <form id="workflow-form">
+      <h2 id="workflow-title">Run workflow</h2>
+      <label id="workflow-operation-label" hidden>Operation <select id="workflow-operation"></select></label>
+      <div id="workflow-input-fields" hidden></div>
+      <div id="workflow-json-fields">
+        <label for="workflow-values">JSON inputs or steps</label>
+        <textarea id="workflow-values" rows="10" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      </div>
+      <button id="workflow-input-mode" type="button" hidden>Edit JSON or run steps</button>
+      <fieldset id="workflow-files" hidden>
+        <legend>Input files</legend>
+        <div id="workflow-file-inputs"></div>
+      </fieldset>
+      <label class="workflow-observe">
+        <input id="workflow-fresh" type="checkbox"> <span id="workflow-fresh-label">Run in a fresh worker</span>
+      </label>
+      <label class="workflow-observe" id="workflow-output-option" hidden>
+        <input id="workflow-output-files" type="checkbox"> Download output files
+      </label>
+      <label class="workflow-observe" id="workflow-audio-option" hidden>
+        <input id="workflow-output-audio" type="checkbox"> Download rendered audio
+      </label>
+      <label class="workflow-observe"><input id="workflow-observe" type="checkbox"> Show traces and events in the Pd console</label>
+      <p id="workflow-error" class="dialog-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="workflow-locate" type="button" hidden>Locate error</button>
+        <button id="workflow-cancel" type="button">Cancel</button>
+        <button id="workflow-run" class="primary" type="submit">Run</button>
+      </div>
+    </form>
+  </dialog>
+  <template id="canvas-editor">
+    <section class="pd-window properties-window canvas-editor" role="dialog" aria-label="Canvas Properties">
+      <header class="window-titlebar">
+        <span class="window-title">Canvas Properties</span>
+        <button class="window-close" type="button" data-cancel aria-label="Close Canvas Properties">×</button>
+      </header>
+      <form class="properties-form">
+        <fieldset class="canvas-units">
+          <legend>Scale</legend>
+          <label>X units per pixel: <input name="xUnit" inputmode="decimal"></label>
+          <label>Y units per pixel: <input name="yUnit" inputmode="decimal"></label>
+        </fieldset>
+        <fieldset class="canvas-appearance">
+          <legend>Appearance on parent patch</legend>
+          <label><input name="graph" type="checkbox"> Graph-On-Parent</label>
+          <label><input name="hideLabel" type="checkbox"> Hide object name and arguments</label>
+        </fieldset>
+        <fieldset class="canvas-range">
+          <legend>Range and size</legend>
+          <div class="canvas-axis">
+            <label>X range: from <input name="x1" inputmode="decimal"></label>
+            <label>to <input aria-label="X range: to" name="x2" inputmode="decimal"></label>
+            <label>Size: <input aria-label="X size" name="width" inputmode="numeric"></label>
+            <label>Margin: <input aria-label="X margin" name="marginX" inputmode="numeric"></label>
+          </div>
+          <div class="canvas-axis">
+            <label>Y range: from <input name="y1" inputmode="decimal"></label>
+            <label>to <input aria-label="Y range: to" name="y2" inputmode="decimal"></label>
+            <label>Size: <input aria-label="Y size" name="height" inputmode="numeric"></label>
+            <label>Margin: <input aria-label="Y margin" name="marginY" inputmode="numeric"></label>
+          </div>
+        </fieldset>
+        <p class="dialog-error" role="alert" hidden></p>
+        <div class="properties-actions">
+          <button type="button" data-cancel>Cancel</button>
+          <button type="button" data-apply>Apply</button>
+          <button type="submit">OK</button>
+        </div>
+      </form>
+    </section>
+  </template>
+  <template id="font-editor">
+    <section class="pd-window properties-window font-editor" role="dialog" aria-label="Font">
+      <header class="window-titlebar">
+        <span class="window-title">Font</span>
+        <button class="window-close" type="button" data-cancel aria-label="Close font window">×</button>
+      </header>
+      <form class="properties-form">
+        <div class="font-settings">
+          <fieldset class="font-sizes">
+            <legend>Font Size</legend>
+          </fieldset>
+          <fieldset class="font-stretch">
+            <legend>Stretch</legend>
+            <input name="stretch" inputmode="numeric" aria-label="Stretch percentage" value="100">
+            <label><input name="axis" type="radio" value="1" checked> X and Y</label>
+            <label><input name="axis" type="radio" value="2"> X only</label>
+            <label><input name="axis" type="radio" value="3"> Y only</label>
+            <button type="button" data-apply>Apply</button>
+          </fieldset>
+        </div>
+        <p class="dialog-error" role="alert" hidden></p>
+        <div class="properties-actions">
+          <button type="submit">Close</button>
+        </div>
+      </form>
+    </section>
+  </template>
+  <template id="array-editor">
+    <section class="pd-window properties-window array-editor" role="dialog" aria-label="Array Properties">
+      <header class="window-titlebar">
+        <span class="window-title">Array Properties</span>
+        <button class="window-close" type="button" data-cancel aria-label="Close Array Properties">×</button>
+      </header>
+      <form class="properties-form">
+        <fieldset class="array-basics">
+          <legend>Array</legend>
+          <label>Name: <input name="name" autocomplete="off" spellcheck="false"></label>
+          <label>Size: <input name="length" inputmode="numeric"></label>
+          <label><input name="saveContents" type="checkbox"> Save contents</label>
+        </fieldset>
+        <fieldset class="array-style">
+          <legend>Draw as:</legend>
+          <label><input name="style" type="radio" value="1"> Polygon</label>
+          <label><input name="style" type="radio" value="0"> Points</label>
+          <label><input name="style" type="radio" value="2"> Bezier curve</label>
+        </fieldset>
+        <fieldset class="array-options">
+          <legend>Options</legend>
+          <button type="button" data-list>Open List View...</button>
+          <label><input name="remove" type="checkbox"> Delete array</label>
+        </fieldset>
+        <fieldset class="array-target" hidden>
+          <legend>Put array into:</legend>
+          <label><input name="lastGraph" type="radio" value="0" checked> New graph</label>
+          <label><input name="lastGraph" type="radio" value="1"> Last graph</label>
+        </fieldset>
+        <p class="dialog-error" role="alert" hidden></p>
+        <div class="properties-actions">
+          <button type="button" data-cancel>Cancel</button>
+          <button type="button" data-apply>Apply</button>
+          <button type="submit">OK</button>
+        </div>
+      </form>
+    </section>
+  </template>
+  <template id="array-list">
+    <section class="pd-window array-list-window" aria-label="Array list view">
+      <header class="window-titlebar">
+        <span class="window-title"></span>
+        <button class="window-close" type="button" aria-label="Close array list view">×</button>
+      </header>
+      <div class="array-lists">
+        <table>
+          <thead><tr><th scope="col">#</th><th scope="col" class="array-list-name"></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="dialog-error" role="alert" hidden></p>
+      <div class="array-pages">
+        <button type="button" data-page="-1" aria-label="Previous page">←</button>
+        <label><input name="page" type="number" min="0" step="1" aria-label="Page"> / <span></span></label>
+        <button type="button" data-page="1" aria-label="Next page">→</button>
+      </div>
+      <button class="window-resize" type="button" aria-label="Resize array list view"></button>
+    </section>
+  </template>
+  <dialog class="file-panel" id="pd-file-dialog" aria-labelledby="pd-file-title">
+    <header class="window-titlebar">
+      <span id="pd-file-title"></span>
+      <button class="window-close" type="button" data-cancel aria-label="Close file dialog">×</button>
+    </header>
+    <form class="file-panel-form">
+      <div class="file-directory">
+        <label for="pd-file-directory"><u>D</u>irectory:</label>
+        <select id="pd-file-directory"></select>
+        <button id="pd-file-parent" type="button" aria-label="Parent directory" title="Parent directory"><span class="file-folder" aria-hidden="true">↑</span></button>
+      </div>
+      <div id="pd-file-list" class="file-list" tabindex="0" role="listbox" aria-label="Project files"></div>
+      <div class="file-selection">
+        <label for="pd-file-name" id="pd-file-name-label">File name:</label>
+        <input id="pd-file-name" type="text" autocomplete="off" spellcheck="false">
+        <button id="pd-file-confirm" type="submit">Open</button>
+        <label for="pd-file-type" class="file-types">Files of type:</label>
+        <select id="pd-file-type" class="file-types">
+          <option value="patch">Pd patches (*.pd)</option>
+          <option value="all">All files (*.*)</option>
+        </select>
+        <button type="button" data-cancel>Cancel</button>
+      </div>
+      <div class="file-settings">
+        <label class="file-hidden"><input id="pd-file-hidden" type="checkbox"> Show Hidden Files and Directories</label>
+        <button id="pd-file-import" type="button">Import Files...</button>
+        <input id="pd-file-input" type="file" hidden>
+      </div>
+      <p id="pd-file-error" class="dialog-error" role="alert" hidden></p>
+    </form>
+  </dialog>
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>

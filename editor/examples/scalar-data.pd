@@ -1,0 +1,13 @@
+#N struct BrowserMarker float x float y float peak float amount;
+#N canvas 80 80 570 390 12;
+#X text 30 24 Drag the triangle tip or the value. Click the value to type a number.;
+#N canvas 80 80 490 250 marker-template 0;
+#X obj 28 30 struct BrowserMarker float x float y float peak float amount;
+#X obj 28 84 filledpolygon 195 999 2 0 0 45 peak 90 0;
+#X obj 28 138 drawnumber amount 10 24 999 value=;
+#X restore 30 64 pd marker-template;
+#X scalar BrowserMarker 68 200 -65 12 \;;
+#N canvas 90 90 400 290 markers 0;
+#X scalar BrowserMarker 36 100 -57 23 \;;
+#X coords 0 0 200 150 200 150 2 0 0;
+#X restore 280 112 pd markers;

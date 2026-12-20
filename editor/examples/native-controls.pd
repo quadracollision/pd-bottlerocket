@@ -1,0 +1,17 @@
+#N canvas 80 80 590 330 12;
+#X obj 32 36 cnv 15 480 34 empty empty Pd\ controls 12 17 0 17 #e0e8ec #1c343e 0;
+#X obj 52 100 bng 20 250 50 0 empty empty Trigger 25 10 0 12 #fefefe #bf3015 #202020;
+#X obj 205 100 tgl 20 0 empty empty Enable 25 10 0 12 #fefefe #2464a0 #202020 1 1;
+#X obj 54 163 hsl 140 16 0 100 0 0 empty empty Level 0 -9 0 12 #fff2d9 #265b92 #202020 0 0;
+#X obj 53 217 hradio 19 1 0 4 empty empty Step 0 -9 0 12 #e4f4eb #2b754d #202020 2;
+#X obj 225 163 nbx 5 19 -100 100 0 0 empty empty Value 0 -9 0 12 #fafafa #161616 #202020 0 256;
+#X obj 337 150 vsl 16 88 1 100 1 0 empty empty Gain 0 -9 0 12 #f0e7ff #7248a8 #202020 0 0;
+#X obj 383 151 vradio 19 1 0 4 empty empty Mode 0 -9 0 12 #fefefe #b94a5d #202020 1;
+#X obj 459 145 vu 16 100 empty Meter -1 -11 0 12 #323232 #202020 1 0;
+#X msg 53 266 -18;
+#X msg 107 266 -6;
+#X connect 1 0 9 0;
+#X connect 1 0 10 0;
+#X connect 3 0 5 0;
+#X connect 9 0 8 0;
+#X connect 10 0 8 1;
