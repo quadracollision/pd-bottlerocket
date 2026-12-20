@@ -50,3 +50,36 @@ def test_qwen_prose_before_json_keeps_the_reference_checks():
     previews = lesson_reference(reply.checks)
     assert [p["title"] for p in previews] == ["Main canvas", "drumbeat"]
     assert "<polyline" in previews[1]["svg"]
+
+
+def test_qwen_acid_lesson_repairs_implicit_box_names():
+    reply = _parse_tutor_reply(
+        '{"reply":"Build the clock.","checks":['
+        '{"source_kind":"subpatch","target":"acidbass"},'
+        '{"source_kind":"toggle","canvas":["acidbass"]},'
+        '{"source":"metro 125","canvas":["acidbass"]},'
+        '{"source_kind":"toggle","target":"metro 125","canvas":["acidbass"],"outlet":0,"inlet":0}]}',
+        [],
+    )
+    assert reply.reply == "Build the clock."
+    assert [check.source for check in reply.checks] == ["pd acidbass", "tgl", "metro 125", "tgl"]
+    previews = lesson_reference(reply.checks)
+    assert [p["title"] for p in previews] == ["Main canvas", "acidbass"]
+    assert 'data-pd-label="pd acidbass"' in previews[0]["svg"]
+    assert 'data-pd-kind="toggle"' in previews[1]["svg"]
+    assert "<polyline" in previews[1]["svg"]
+
+    patch = (
+        "#N canvas 0 0 400 250 12;\n#N canvas 0 0 400 250 acidbass 0;\n"
+        "#X obj 30 40 tgl;\n#X obj 30 100 metro 125;\n#X connect 0 0 1 0;\n"
+        "#X restore 30 40 pd acidbass;\n"
+    )
+    snapshot = check_patch_snapshot(patch, "acidbass.pd", reply.checks)
+    assert all(check["passed"] for check in snapshot["checks"])
+
+
+def test_qwen_reply_with_unrecoverable_checks_shows_prose():
+    previous = [LessonCheck(source="metro 125")]
+    reply = _parse_tutor_reply('{"reply":"Check the clock.","checks":[{"target":"unknown"}]}', previous)
+    assert reply.reply == "Check the clock."
+    assert reply.checks == previous

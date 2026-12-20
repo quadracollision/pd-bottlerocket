@@ -45,18 +45,23 @@ back on in the subpatch to add boxes and cords. To create a subpatch named
 drumbeat, choose Put → Object, place the box, and enter `pd drumbeat`.
 A new empty subpatch has no ports. Add inlet or outlet objects inside it
 when the lesson actually needs those ports.
+`metro` has two inlets. Wire start/stop to the left inlet. The right inlet
+sets the interval in milliseconds.
 
 Return only one JSON object, with no prose or code fences outside it.
 Include "reply" (plain text, at most 170 words) and "checks"
-(an array of at most eight expectations for the current step). Each check has
-"source" with the exact Pd box text and optionally "target" with the exact
-destination, plus zero-based "outlet" and "inlet" (default 0). A check can
+(an array of at most eight expectations for the current step). Every check
+requires "source" with the exact Pd box text, even when "source_kind" is set.
+Only a cord check has "target" with the exact destination, plus zero-based
+"outlet" and "inlet" (default 0). A check can
 specify "canvas" as a list of subpatch names, outermost first. Omit brackets
 around object text. Use "absent": true to check a box or cord was removed.
 Include every box or cord the learner should see in the current reference.
 For non-object boxes, use source_kind or target_kind from message, number,
 bang, toggle, slider, or subpatch. Use the labels tgl, bng, hsl, or floatatom
 for those controls when you do not need to check a specific label.
+For example: {"source":"pd drumbeat","source_kind":"subpatch"} and
+{"canvas":["drumbeat"],"source":"tgl","source_kind":"toggle","target":"metro 125"}.
 In the reply, describe ports as left/right or count from one.
 Do not create or write a patch. Do not claim a behavior has been tested without
 evidence. Preserve the current checks if the learner is still fixing this step."""
@@ -104,22 +109,48 @@ class TutorReply(BaseModel):
     checks: list[LessonCheck] = Field(default_factory=list, max_length=8)
 
 
+def _normalize_model_check(check: object) -> object:
+    if not isinstance(check, dict) or "source" in check:
+        return check
+    kind = check.get("source_kind")
+    if kind in ("toggle", "bang"):
+        return {**check, "source": "tgl" if kind == "toggle" else "bng"}
+    target = check.get("target")
+    if (
+        kind == "subpatch" and isinstance(target, str) and target.strip()
+        and not any(field in check for field in ("target_kind", "outlet", "inlet"))
+    ):
+        # Some replies put the subpatch's name in target on a box check.
+        name = target.strip().removeprefix("pd ")
+        return {**check, "source": f"pd {name}", "target": None}
+    return check
+
+
 def _parse_tutor_reply(content: str, previous_checks: list[LessonCheck]) -> TutorReply:
     content = re.sub(r"^<think>.*?</think>\s*", "", content, count=1, flags=re.S)
     cleaned = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", content)
-    try:
-        return TutorReply.model_validate_json(cleaned)
-    except ValueError:
-        pass
-
     # Qwen may repeat the lesson in prose before the structured reply.
-    for match in re.finditer(r'\{\s*"(?:reply|checks)"\s*:', cleaned):
+    starts = [0]
+    starts.extend(
+        match.start() for match in re.finditer(r'\{\s*"(?:reply|checks)"\s*:', cleaned) if match.start()
+    )
+    for start in starts:
         try:
-            return TutorReply.model_validate_json(cleaned[match.start():])
+            data = json.loads(cleaned[start:])
         except ValueError:
             continue
+        if not isinstance(data, dict) or not isinstance(data.get("reply"), str) or not data["reply"].strip():
+            continue
+        if isinstance(data.get("checks"), list):
+            data["checks"] = [_normalize_model_check(check) for check in data["checks"]]
+        try:
+            return TutorReply.model_validate(data)
+        except ValueError:
+            return TutorReply(reply=data["reply"][:5000], checks=previous_checks[:8])
     if not content:
         raise RuntimeError("Qwen returned no lesson text. Try again.")
+    if cleaned.startswith(("{\"reply\"", "{\"checks\"")):
+        raise RuntimeError("Qwen returned an incomplete lesson. Send your prompt again.")
     return TutorReply(reply=content[:5000], checks=previous_checks[:8])
 
 
