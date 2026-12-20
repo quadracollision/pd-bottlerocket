@@ -609,7 +609,10 @@ export class PatchView {
       const key = path ? `${path}/${id}` : String(id);
       const node = this.valueElements.get(key);
       const input = node?.querySelector(':scope > .atom-input');
-      if (input && document.activeElement !== input) input.value = value;
+      if (input) {
+        if (input.classList.contains('number-atom')) input.defaultValue = value;
+        if (document.activeElement !== input) input.value = value;
+      }
       this.controls.get(key)?.(value);
     }
   }
@@ -659,7 +662,7 @@ export class PatchView {
     box.addEventListener('focus', () => this.select(id));
     box.addEventListener('pointermove', (event) => { box.classList.toggle('resize-edge', onEdge(event)); });
     box.addEventListener('pointerdown', (event) => {
-      if (event.button || event.target.closest('.port')) return;
+      if (event.button || event.defaultPrevented || event.target.closest('.port, input')) return;
       if (event.shiftKey) {
         event.preventDefault();
         this.plane.parentElement.focus({ preventScroll: true });
@@ -739,6 +742,63 @@ export class PatchView {
     });
   }
 
+  addAtomInput(box, object, path, editable) {
+    const { id, atom, text } = object;
+    const numeric = atom === 'floatatom';
+    const input = document.createElement('input');
+    input.className = numeric ? 'atom-input number-atom' : 'atom-input';
+    if (numeric) input.inputMode = 'decimal';
+    input.defaultValue = input.value = text;
+    const description = numeric ? 'Number box' : atom === 'listbox' ? 'List box' : 'Symbol box';
+    input.setAttribute('aria-label', `${description} ${id + 1}`);
+    const surface = this.boxSurfaces.get(boxKey(path, id));
+    input.addEventListener('focus', () => {
+      if (numeric) input.select();
+      if (surface) this.paintBox(surface);
+    });
+    input.addEventListener('blur', () => {
+      if (editable) input.hidden = true;
+      if (surface) this.paintBox(surface);
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && numeric) input.value = input.defaultValue;
+      else if (event.key !== 'Enter') return;
+      event.preventDefault();
+      event.stopPropagation();
+      input.blur();
+    });
+    input.addEventListener('change', () => {
+      if (!numeric) {
+        this.actions.atom(id, input.value, path);
+        return;
+      }
+      const value = Number(input.value);
+      if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(input.value) && Number.isFinite(value)) {
+        this.actions.float(id, value, path);
+      } else input.value = input.defaultValue;
+    });
+    if (editable) {
+      input.hidden = true;
+      box.title = 'Enter a value with Ctrl-click or Cmd-click, or select the number box and press Enter.';
+      const begin = (event) => {
+        event.preventDefault();
+        input.value = input.defaultValue;
+        input.hidden = false;
+        input.focus({ preventScroll: true });
+      };
+      box.addEventListener('pointerdown', (event) => {
+        if (event.button === 0 && (event.ctrlKey || event.metaKey) &&
+            !event.target.closest('.port, input')) begin(event);
+      });
+      box.addEventListener('keydown', (event) => {
+        if (event.target === box && event.key === 'Enter' && !event.defaultPrevented) begin(event);
+      });
+    } else if (numeric || atom === 'listbox') {
+      this.bindWidgetPointer(box, input, id, path, 'atom');
+    }
+    box.append(input);
+  }
+
   makeNode(object, path = []) {
     const { id, name, type, text, inlets, outlets, subpatch, iem, atom, panel, rect } = object;
     const key = boxKey(path, id);
@@ -777,6 +837,7 @@ export class PatchView {
     }
     if (editable) {
       if (!panel && iem === undefined) box.append(label);
+      if (atom === 'floatatom') this.addAtomInput(box, object, path, true);
       addPorts(box, inlets, 'inlet', true, (index, port) => this.wire(id, 'inlet', index, port));
       addPorts(box, outlets, 'outlet', true, (index, port, event) => this.wire(id, 'outlet', index, port, event));
       this.prepareMove(box, object);
@@ -795,32 +856,7 @@ export class PatchView {
       return box;
     }
     if (type === 3) {
-      const input = document.createElement('input');
-      const numeric = atom === 'floatatom';
-      input.className = numeric ? 'atom-input number-atom' : 'atom-input';
-      input.type = numeric ? 'number' : 'text';
-      if (numeric) input.step = 'any';
-      input.value = text;
-      const description = numeric ? 'Number box' : atom === 'listbox' ? 'List box' : 'Symbol box';
-      input.setAttribute('aria-label', `${description} ${id + 1}`);
-      const surface = this.boxSurfaces.get(key);
-      if (surface) {
-        input.addEventListener('focus', () => this.paintBox(surface));
-        input.addEventListener('blur', () => this.paintBox(surface));
-      }
-      input.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          input.blur();
-        }
-      });
-      input.addEventListener('change', () => {
-        if (!numeric) this.actions.atom(id, input.value, path);
-        else if (Number.isFinite(input.valueAsNumber)) this.actions.float(id, input.valueAsNumber, path);
-      });
-      if (numeric || atom === 'listbox') this.bindWidgetPointer(box, input, id, path, 'atom');
-      box.classList.add('atom');
-      box.append(input);
+      this.addAtomInput(box, object, path, false);
     } else if (type === 2 || subpatch) {
       const button = document.createElement('button');
       button.className = 'node-button';
@@ -981,6 +1017,9 @@ export class PatchView {
         event.preventDefault();
         if (!atom) target.focus({ preventScroll: true });
         begin(point, event.shiftKey, event.altKey);
+      } else if (target.classList.contains('number-atom') && document.activeElement !== target) {
+        event.preventDefault();
+        target.focus({ preventScroll: true });
       }
     });
     target.addEventListener('pointermove', (event) => {

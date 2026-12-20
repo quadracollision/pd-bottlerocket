@@ -185,8 +185,7 @@ meter { width: 100%; height: 8px; }
   font: inherit; background: transparent; color: inherit; outline-offset: 0;
   position: relative; top: 1px;
 }
-.number-atom { appearance: textfield; }
-.number-atom::-webkit-inner-spin-button, .number-atom::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.atom-input[hidden] { display: none; }
 .pd-node.iem-widget { border: 0; padding: 0; min-height: 0; background: transparent; }
 .widget-control { position: absolute; inset: 0; }
 .widget-hit { margin: 0; padding: 0; border: 0; opacity: 0; touch-action: none; }
