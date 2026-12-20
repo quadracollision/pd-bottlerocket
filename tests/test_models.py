@@ -8,6 +8,18 @@ def _object(label: str) -> dict:
     return {"nodes": [{"id": "node", "kind": "object", "label": label}]}
 
 
+def test_accepts_patches_above_the_previous_node_and_connection_limits() -> None:
+    ids = [f"value_{index}" for index in range(162)]
+    spec = PatchSpec.model_validate({
+        "nodes": [{"id": node_id, "kind": "object", "label": "f"} for node_id in ids],
+        "connections": [
+            {"source": source, "target": target} for source, target in zip(ids, ids[1:])
+        ],
+    })
+    assert len(spec.nodes) == 162
+    assert len(spec.connections) == 161
+
+
 def test_rejects_non_vanilla_counter_object() -> None:
     with pytest.raises(ValidationError, match="Unsupported Pure Data Vanilla object: 'counter'"):
         PatchSpec.model_validate(_object("counter 0 4"))

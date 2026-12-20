@@ -180,8 +180,8 @@ class PatchSpec(BaseModel):
 
     title: str = Field(default="Pure Data patch", min_length=1, max_length=100)
     subtitle: str | None = Field(default=None, max_length=180)
-    nodes: list[NodeSpec] = Field(min_length=1, max_length=80)
-    connections: list[ConnectionSpec] = Field(default_factory=list, max_length=160)
+    nodes: list[NodeSpec] = Field(min_length=1)
+    connections: list[ConnectionSpec] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_graph(self) -> "PatchSpec":
