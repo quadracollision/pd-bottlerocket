@@ -12,7 +12,7 @@ const referenceHelp = byId("reference-help");
 const referenceHelpContent = byId("reference-help-content");
 const referenceHelpDownload = byId("reference-help-download");
 const chat = byId("lesson-chat");
-const chatToggle = byId("chat-toggle");
+const chatVisibility = byId("chat-visibility");
 const editorPane = byId("editor-pane");
 const editorFrame = byId("pd-editor");
 const blankPatch = {name: "untitled.pd", text: "#N canvas 80 80 720 480 12;\n"};
@@ -166,20 +166,17 @@ editorResize?.addEventListener("keydown", event => {
 
 function showChat(visible, focus = true) {
   chat.hidden = !visible;
-  chatToggle.setAttribute("aria-expanded", String(visible));
+  chatVisibility.checked = visible;
   if (!focus) return;
   if (visible) {
     byId("prompt").focus();
   } else {
-    chatToggle.focus();
+    byId("settings-open").focus();
   }
 }
 
-if (window.matchMedia("(max-width: 820px)").matches) {
-  chat.hidden = true;
-  chatToggle.setAttribute("aria-expanded", "false");
-}
-chatToggle.addEventListener("click", () => showChat(chat.hidden));
+showChat(!window.matchMedia("(max-width: 820px)").matches, false);
+chatVisibility.addEventListener("change", () => showChat(chatVisibility.checked, false));
 byId("chat-close").addEventListener("click", () => showChat(false));
 chat.addEventListener("keydown", event => {
   if (event.key === "Escape") showChat(false);
@@ -291,7 +288,7 @@ function showResult(result) {
     region.append(text);
   }
   const ok = result.valid && passed === result.checks.length;
-  watchStatus(ok ? "Browser patch checked" : "Needs attention", ok ? "good" : "bad");
+  watchStatus(ok ? "" : "Needs attention", ok ? "" : "bad");
 }
 
 async function checkPatch() {

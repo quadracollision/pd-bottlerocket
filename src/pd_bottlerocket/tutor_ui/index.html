@@ -14,7 +14,6 @@
       <h1>pd-bottlerocket</h1>
       <div class="chat-actions">
         <button id="settings-open" type="button" aria-haspopup="dialog">Settings</button>
-        <button id="chat-toggle" type="button" aria-controls="lesson-chat" aria-expanded="true">Lesson chat</button>
       </div>
     </div>
   </header>
@@ -108,6 +107,9 @@
     </label>
     <fieldset class="layout-settings">
       <legend>Panel layout</legend>
+      <label>Show lesson chat
+        <input id="chat-visibility" type="checkbox" aria-controls="lesson-chat" checked>
+      </label>
       <label>Lesson chat
         <select data-panel="lesson-chat"><option value="dock">Docked</option><option value="float" selected>Floating</option></select>
       </label>
