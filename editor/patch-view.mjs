@@ -779,19 +779,28 @@ export class PatchView {
     });
     if (editable) {
       input.hidden = true;
-      box.title = 'Enter a value with Ctrl-click or Cmd-click, or select the number box and press Enter.';
-      const begin = (event) => {
+      box.title = 'Select the number box and type a value, or double-click to edit it.';
+      const begin = (event, firstCharacter) => {
         event.preventDefault();
         input.value = input.defaultValue;
         input.hidden = false;
         input.focus({ preventScroll: true });
+        if (firstCharacter !== undefined) {
+          input.value = firstCharacter;
+          input.setSelectionRange(1, 1);
+        }
       };
       box.addEventListener('pointerdown', (event) => {
         if (event.button === 0 && (event.ctrlKey || event.metaKey) &&
             !event.target.closest('.port, input')) begin(event);
       });
+      box.addEventListener('dblclick', (event) => {
+        if (!event.target.closest('.port, input')) begin(event);
+      });
       box.addEventListener('keydown', (event) => {
-        if (event.target === box && event.key === 'Enter' && !event.defaultPrevented) begin(event);
+        if (event.target !== box || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.key === 'Enter') begin(event);
+        else if (/^[0-9.+-]$/.test(event.key)) begin(event, event.key);
       });
     } else if (numeric || atom === 'listbox') {
       this.bindWidgetPointer(box, input, id, path, 'atom');

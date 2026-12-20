@@ -26,6 +26,7 @@ export class BoxDraft {
     const item = putItems.get(kind);
     this.control = Boolean(item && item.textType === undefined);
     this.columns = -1;
+    this.objectBox = object?.type === 1 || kind === 'obj';
     this.floating = !object && !connection;
     this.shell = document.createElement('div');
     this.shell.className = 'pd-box-draft';
@@ -132,7 +133,7 @@ export class BoxDraft {
       this.view.endDraft(this, true);
       return;
     }
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey || (this.objectBox && !event.shiftKey))) {
       event.preventDefault();
       this.commit();
       return;
@@ -175,6 +176,7 @@ export class BoxDraft {
         if (!box || this.view.draft !== this || ticket !== this.ticket || this.object !== object ||
             raw !== (this.input?.value ?? null) || columns !== this.columns) return;
         this.box = box;
+        this.renderedText = raw;
         this.bindBox();
         const label = box.shapes.find((shape) => shape.kind === 'text' && !shape.label);
         if (this.input && label) {
@@ -237,7 +239,8 @@ export class BoxDraft {
   }
 
   paint() {
-    if (!this.box) return;
+    // Keep the text and caret from the same Pd layout while the next one is pending.
+    if (!this.box || (this.input && this.input.value !== this.renderedText)) return;
     const { input, box, rows, label } = this;
     let shapes = box.shapes;
     if (input && rows && label) {

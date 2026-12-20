@@ -213,7 +213,13 @@ function attachPatchView(model) {
         ? audio.command('boxDraft', model.path, geometry) : undefined,
       commitDraft: async (operation, args) => {
         const saved = await editPatch(operation, args, model);
-        if (saved) model.view.select(operation === 'text' ? args[0] : model.view.snapshot.nodes.at(-1)?.id);
+        if (saved) {
+          const id = operation === 'text' ? args[0] : model.view.snapshot.nodes.at(-1)?.id;
+          model.view.select(id);
+          if (operation === 'create' && args[0] === 'floatatom') {
+            model.view.elements.get(id)?.focus({ preventScroll: true });
+          }
+        }
         return saved;
       },
     });
