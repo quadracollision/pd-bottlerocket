@@ -276,22 +276,33 @@ class LocalQwen:
             *(message.model_dump() for message in request.messages),
         ]
         model = self._model_name()
+        response_options = {}
         for _ in range(2):
             start = perf_counter()
             response = self._request("chat/completions", {
                 "model": model, "messages": messages, "temperature": 0.3,
-                "max_tokens": 8192, "stream": False,
+                "max_tokens": 8192, "stream": False, **response_options,
             })
             record_tutor_reply(model, response, round((perf_counter() - start) * 1000, 2))
+            choices = response.get("choices") or []
+            choice = choices[0] if choices else {}
+            content = (choice.get("message") or {}).get("content")
+            exhausted = choice.get("finish_reason") == "length"
             try:
-                content = response["choices"][0]["message"]["content"].strip()
-            except (IndexError, KeyError, AttributeError, TypeError) as exc:
-                raise RuntimeError("Qwen returned an empty reply. Try a shorter question.") from exc
-            reply = _parse_tutor_reply(content, request.checks)
-            problem = _lesson_problem(reply, request, evidence)
-            if problem is None:
-                return reply
-            messages.append({"role": "user", "content": f"Revise the lesson as one JSON object. {problem}"})
+                if exhausted:
+                    raise RuntimeError("Qwen reached its response token limit before completing the lesson.")
+                if not isinstance(content, str) or not content.strip():
+                    raise RuntimeError("Qwen did not return any visible lesson text.")
+                reply = _parse_tutor_reply(content.strip(), request.checks)
+            except RuntimeError as exc:
+                problem = str(exc)
+                response_options = {"chat_template_kwargs": {"enable_thinking": False}}
+                messages.append({"role": "user", "content": "Answer my last request directly as one JSON object."})
+            else:
+                problem = _lesson_problem(reply, request, evidence)
+                if problem is None:
+                    return reply
+                messages.append({"role": "user", "content": f"Revise the lesson as one JSON object. {problem}"})
         raise RuntimeError(f"Qwen couldn't provide a usable lesson step. {problem}")
 
 

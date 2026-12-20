@@ -138,6 +138,11 @@ def record_tutor_reply(model: str, response: dict, elapsed_ms: float) -> None:
     if not trace_enabled():
         return
     event = qwen_response_event(response)
+    choices = response.get("choices") or []
+    choice = choices[0] if choices else {}
+    content = (choice.get("message") or {}).get("content")
+    event["finish_reason"] = choice.get("finish_reason")
+    event["reply_chars"] = len(content.strip()) if isinstance(content, str) else 0
     if os.environ.get("PD_BOTTLEROCKET_LOG_REASONING") != "1":
         event.pop("reasoning", None)
     write_trace({"source": "tutor", "model": model, "elapsed_ms": elapsed_ms, **event})

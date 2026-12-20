@@ -1,6 +1,8 @@
 import json
 from xml.etree import ElementTree as ET
 
+import pytest
+
 from pd_bottlerocket.lesson_reference import lesson_reference
 from pd_bottlerocket.patch_checker import LessonCheck, check_patch_snapshot
 from pd_bottlerocket.tutor import LocalQwen, TalkRequest, TutorReply, _lesson_problem, _parse_tutor_reply
@@ -128,3 +130,44 @@ def test_tutor_retries_a_step_that_uses_an_external_counter(monkeypatch):
     assert reply.checks[-1].target == "f 0"
     assert reply.checks[-1].inlet == 1
     assert "<polyline" in lesson_reference(reply.checks)[0]["svg"]
+
+
+@pytest.mark.parametrize(("finish_reason", "content"), [("length", None), ("length", '{"reply":'), ("stop", "  ")])
+def test_tutor_retries_missing_or_truncated_qwen_output(monkeypatch, finish_reason, content):
+    tutor = LocalQwen("http://127.0.0.1:8000/v1", "qwen-test", None)
+    request = TalkRequest(
+        path="acid.pd",
+        patch_text="#N canvas 0 0 400 250 12;\n#X obj 30 100 metro 125;\n",
+        messages=[{"role": "user", "content": "check"}],
+    )
+    request_options = []
+
+    def model_response(path, body):
+        request_options.append(body.get("chat_template_kwargs"))
+        if len(request_options) == 1:
+            return {"choices": [{"finish_reason": finish_reason, "message": {"content": content}}]}
+        return {"choices": [{
+            "finish_reason": "stop",
+            "message": {"content": '{"reply":"The clock box is there.","checks":[{"source":"metro 125"}]}'},
+        }]}
+
+    monkeypatch.setattr(tutor, "_request", model_response)
+    reply = tutor.teach(request)
+    assert request_options == [None, {"enable_thinking": False}]
+    assert reply.reply == "The clock box is there."
+    assert reply.checks[0].source == "metro 125"
+
+
+def test_tutor_reports_the_token_limit_if_retry_is_also_truncated(monkeypatch):
+    tutor = LocalQwen("http://127.0.0.1:8000/v1", "qwen-test", None)
+    request = TalkRequest(messages=[{"role": "user", "content": "check"}])
+    calls = []
+
+    def model_response(path, body):
+        calls.append(body)
+        return {"choices": [{"finish_reason": "length", "message": {"content": None}}]}
+
+    monkeypatch.setattr(tutor, "_request", model_response)
+    with pytest.raises(RuntimeError, match="response token limit"):
+        tutor.teach(request)
+    assert len(calls) == 2
