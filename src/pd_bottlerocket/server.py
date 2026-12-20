@@ -15,8 +15,9 @@ from .models import PatchSpec
 from .patch_checker import LessonCheck, check_saved_patch
 from .pd_file import write_runtime_validated_pd
 from .performance import timed_phase, trace_mcp_call
-from .render import open_diagram, write_svg
+from .render import layout_patch, open_diagram, write_svg
 from .templates import TEMPLATE_SUMMARIES, TEMPLATES, get_template
+from .verbose_comments import explain_box
 
 
 mcp = MCPServer(
@@ -27,6 +28,7 @@ mcp = MCPServer(
         "a typed graph, serializes it to native .pd syntax, loads it in Pure Data, renders its dac~ inputs "
         "to a temporary WAV, and only saves it if the audio is audible and unclipped. "
         "Use nested subpatch nodes to organize larger patches into separate canvases. "
+        "Enable spec.verbose_comments only when the user asks for verbose comments. "
         "Use list_pd_put_items for menu items and list_pd_vanilla_objects with a category "
         "for names typed into an Object box. Do not invent object names. "
         "Never use the non-Vanilla [counter] object. Build counters from [f], [+ 1], and [mod N], "
@@ -51,6 +53,7 @@ The SVG lays boxes out in signal-flow order and keeps patch cords clear of the
 boxes and comments. The renderer explains familiar stages automatically.
 Supply short comment nodes for patch-specific explanations and a note on an
 individual box when a beginner needs to know what its arguments or ports do.
+Set spec.verbose_comments=true to explain every box with one numbered note.
 
 This preview tool does not write a .pd file. To make an executable patch, call
 create_pd_patch instead; it directly generates and load-tests native .pd syntax.
@@ -74,6 +77,8 @@ graph to .pd syntax, loads it with the installed Pure Data runtime, and writes t
 file only after syntax, wiring, semantic, and offline audio-output acceptance.
 The audio probe starts toggles/bangs, captures the signals feeding dac~ in any canvas, and
 rejects missing, silent, or clipped output. Set include_svg=true for an SVG preview.
+Set spec.verbose_comments=true to add one numbered explanation per box to the
+patch and its optional SVG. Verbose comments default to off.
 For one-shot sounds, set quiet_after_ms to also require silence after that time.
 To test a single start/stop toggle, set stop_after_ms and a later quiet_after_ms.
 The probe starts the toggle, turns it off at stop_after_ms and checks the tail.
@@ -256,7 +261,8 @@ def explain_pd_diagram(spec: PatchSpec) -> str:
     return "\n".join(_explain_canvas(spec))
 
 
-def _explain_canvas(spec: PatchSpec, canvas_name: str | None = None) -> list[str]:
+def _explain_canvas(spec: PatchSpec, canvas_name: str | None = None, *, verbose: bool = False) -> list[str]:
+    verbose = verbose or spec.verbose_comments
     create_groups: dict[str, list[str]] = {}
     for node in spec.nodes:
         create_groups.setdefault(node.kind, []).append(node.display_label)
@@ -283,10 +289,15 @@ def _explain_canvas(spec: PatchSpec, canvas_name: str | None = None) -> list[str
         lines.append(
             f"- `{source}` outlet {edge.outlet + 1} → `{target}` inlet {edge.inlet + 1}"
         )
+    if verbose:
+        lines.extend(["", "What each box does:"])
+        for node_id, number in layout_patch(spec, verbose=True).note_numbers.items():
+            node = by_id[node_id]
+            lines.append(f"{number}. `{node.display_label}` — {explain_box(node)}")
     for node in spec.nodes:
         if node.patch is not None:
             path = f"{canvas_name} / {node.display_label}" if canvas_name else node.display_label
-            lines.extend(["", *_explain_canvas(node.patch, path)])
+            lines.extend(["", *_explain_canvas(node.patch, path, verbose=verbose)])
     return lines
 
 

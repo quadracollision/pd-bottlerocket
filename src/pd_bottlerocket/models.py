@@ -205,6 +205,7 @@ class PatchSpec(BaseModel):
     subtitle: str | None = Field(default=None, max_length=180)
     nodes: list[NodeSpec] = Field(min_length=1)
     connections: list[ConnectionSpec] = Field(default_factory=list)
+    verbose_comments: bool = Field(default=False, description="Explain each box with one numbered note")
 
     def ports(self, direction: Literal["inlet", "outlet"]) -> list[NodeSpec]:
         return [node for node in self.nodes if node.port_name in {direction, f"{direction}~"}]

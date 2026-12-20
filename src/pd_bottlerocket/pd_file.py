@@ -69,8 +69,9 @@ def render_pd(spec: PatchSpec) -> str:
     return _render_canvas(spec)
 
 
-def _render_canvas(spec: PatchSpec, name: str | None = None) -> str:
-    layout = layout_patch(spec, name)
+def _render_canvas(spec: PatchSpec, name: str | None = None, *, verbose: bool = False) -> str:
+    verbose = verbose or spec.verbose_comments
+    layout = layout_patch(spec, name, verbose=verbose)
     authored_comments = {}
     for line in layout.comments:
         if line.source_id is not None:
@@ -81,7 +82,7 @@ def _render_canvas(spec: PatchSpec, name: str | None = None) -> str:
             box = layout.boxes[node.id]
             x, y = int(box.x), int(box.y)
             if node.patch is not None:
-                child = _render_canvas(node.patch, node.label)
+                child = _render_canvas(node.patch, node.label, verbose=verbose)
                 lines.append(f"{child}#X restore {x} {y} pd {node.label};")
             else:
                 lines.append(_node_line(node, x, y))
@@ -106,10 +107,10 @@ def _render_canvas(spec: PatchSpec, name: str | None = None) -> str:
         height = y + 60
     if controls:
         lines.append(f"#X text 30 {layout.height} Control defaults;")
-    for line in layout.headings + layout.comments:
+    for line in layout.headings + layout.native_comments:
         # Pd text is positioned by its top edge, SVG text by its baseline.
-        if line.source_id is None:
-            lines.append(f"#X text {line.x} {line.baseline - 14} {_escape_pd(line.text)};")
+        width = ", f 41" if verbose and line.style == "annotation" else ""
+        lines.append(f"#X text {line.x} {line.baseline - 14} {_escape_pd(line.text)}{width};")
     for node_id, number in layout.note_numbers.items():
         box = layout.boxes[node_id]
         lines.append(f"#X text {int(box.right) - 19} {int(box.y) - 16} [{number}];")

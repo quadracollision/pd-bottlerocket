@@ -10,6 +10,11 @@ The diagram uses the same box positions as the patch and adds comments about
 what each part does. A numbered comment has a matching label beside its box
 in both views.
 
+Verbose comments are off by default. To get one explanation per box, ask
+Qwen for verbose comments or set `spec.verbose_comments` to `true` in the
+MCP call. This covers nested subpatches and keeps authored notes with the
+box they describe.
+
 ## Examples
 
 Open a `.pd` file in Vanilla Pd, turn on DSP, and click **start** or **play**.

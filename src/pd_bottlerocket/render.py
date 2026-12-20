@@ -15,6 +15,7 @@ import textwrap
 
 from .diagram_layout import Box, Point, label_lines, patch_cords, port_x, positions
 from .models import NodeSpec, PatchSpec, _numeric_ramp_segments, is_signal_connection
+from .verbose_comments import explain_box
 
 
 DEFAULT_OUTPUT_DIR = Path.home() / "Documents" / "Pure Data Diagrams"
@@ -46,6 +47,7 @@ class PatchLayout:
     note_numbers: dict[str, int]
     headings: list[TextLine]
     comments: list[TextLine]
+    native_comments: list[TextLine]
     legend_y: int
     width: int
     height: int
@@ -125,8 +127,18 @@ def _svg_node(
     return "".join(parts)
 
 
-def _patch_comments(spec: PatchSpec, boxes: dict[str, Box]) -> dict[str, list[PatchComment]]:
+def _patch_comments(
+    spec: PatchSpec, boxes: dict[str, Box], verbose: bool,
+) -> dict[str, list[PatchComment]]:
     """Collect the author's comments and add explanations of common Pd stages."""
+    if verbose:
+        comments: dict[str, list[PatchComment]] = defaultdict(list)
+        for node in spec.nodes:
+            if node.kind == "comment" and node.id not in boxes:
+                comments[""].append(PatchComment(node.label.lstrip("| ").rstrip("| "), node.id))
+            elif node.kind != "comment":
+                comments[node.id].append(PatchComment(explain_box(node)))
+        return comments
     nodes = {n.id: n for n in spec.nodes if n.id in boxes}
     outgoing = defaultdict(list)
     incoming = defaultdict(list)
@@ -221,8 +233,9 @@ def _patch_comments(spec: PatchSpec, boxes: dict[str, Box]) -> dict[str, list[Pa
     return comments
 
 
-def layout_patch(spec: PatchSpec, canvas_name: str | None = None) -> PatchLayout:
+def layout_patch(spec: PatchSpec, canvas_name: str | None = None, *, verbose: bool = False) -> PatchLayout:
     """Plan box anchors and teaching comments for both patch formats."""
+    verbose = verbose or spec.verbose_comments
     title_y = 42
     headings = []
     title = f"pd {canvas_name}" if canvas_name else spec.title
@@ -251,7 +264,7 @@ def layout_patch(spec: PatchSpec, canvas_name: str | None = None) -> PatchLayout
     routes = patch_cords(spec, boxes, inlet_counts, outlet_counts) if spec.connections else []
     max_x = max(max((box.right for box in boxes.values()), default=0), max((x for path in routes for x, _ in path), default=0))
     max_y = max(max((box.bottom for box in boxes.values()), default=top), max((y for path in routes for _, y in path), default=0))
-    comments = _patch_comments(spec, boxes)
+    comments = _patch_comments(spec, boxes, verbose)
     comment_x = round(max_x + 34)
     width = max(760, round(comment_x + 330) if comments else round(max_x + 30))
     ordered_comments = sorted(
@@ -259,6 +272,7 @@ def layout_patch(spec: PatchSpec, canvas_name: str | None = None) -> PatchLayout
     )
     note_numbers = {node_id: index for index, node_id in enumerate((key for key in ordered_comments if key), start=1)}
     comment_lines = []
+    native_comments = []
     annotation_y = top + 14
     for node_id in ordered_comments:
         if node_id:
@@ -267,18 +281,25 @@ def layout_patch(spec: PatchSpec, canvas_name: str | None = None) -> PatchLayout
             title = f"{note_numbers[node_id]}. {label}"
         else:
             title = "Patch comments"
+        coalesce = bool(node_id and verbose)
+        if coalesce:
+            native_comments.append(TextLine(comment_x, annotation_y, f"{title}: {comments[node_id][0].text}", "annotation"))
         for line in textwrap.wrap(title, width=38):
             comment_lines.append(TextLine(comment_x, annotation_y, line, "annotation-heading"))
+            if not coalesce:
+                native_comments.append(comment_lines[-1])
             annotation_y += 18
         for comment in comments[node_id]:
             for line in textwrap.wrap(comment.text, width=41) or [""]:
                 comment_lines.append(TextLine(comment_x, annotation_y, line, "annotation", comment.source_id))
+                if not coalesce and comment.source_id is None:
+                    native_comments.append(comment_lines[-1])
                 annotation_y += 18
             annotation_y += 3
         annotation_y += 12
     return PatchLayout(
         graph_nodes, boxes, inlet_counts, outlet_counts, routes, note_numbers,
-        headings, comment_lines, legend_y, width, round(max(annotation_y, max_y) + 30),
+        headings, comment_lines, native_comments, legend_y, width, round(max(annotation_y, max_y) + 30),
     )
 
 
@@ -294,12 +315,13 @@ def _child_canvas_id(canvas_id: str, index: int) -> str:
 
 
 def _svg_canvases(
-    spec: PatchSpec, name: str | None = None, canvas_id: str = "",
-) -> Iterator[tuple[PatchSpec, str | None, str]]:
-    yield spec, name, canvas_id
+    spec: PatchSpec, name: str | None = None, canvas_id: str = "", *, verbose: bool = False,
+) -> Iterator[tuple[PatchSpec, str | None, str, bool]]:
+    verbose = verbose or spec.verbose_comments
+    yield spec, name, canvas_id, verbose
     for index, node in enumerate(spec.nodes):
         if node.patch is not None:
-            yield from _svg_canvases(node.patch, node.label, _child_canvas_id(canvas_id, index))
+            yield from _svg_canvases(node.patch, node.label, _child_canvas_id(canvas_id, index), verbose=verbose)
 
 
 def _svg_canvas(spec: PatchSpec, layout: PatchLayout, canvas_id: str) -> str:
@@ -357,8 +379,8 @@ def render_svg(spec: PatchSpec) -> str:
     """Render the patch and its nested canvases in one SVG."""
     panels = []
     width = height = 0
-    for canvas, name, canvas_id in _svg_canvases(spec):
-        layout = layout_patch(canvas, name)
+    for canvas, name, canvas_id, verbose in _svg_canvases(spec):
+        layout = layout_patch(canvas, name, verbose=verbose)
         panels.append(
             f'<g id="{canvas_id or "canvas-root"}" transform="translate(0 {height})">'
             f'{_svg_canvas(canvas, layout, canvas_id)}</g>'
