@@ -9,8 +9,8 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; color: var(--text); background: #fff; }
-button, textarea, input, select { font: inherit; }
-button, textarea, input, select {
+button, textarea, select {
+  font: inherit;
   padding: 6px 9px;
   border: 1px solid var(--control-border);
   border-radius: 0;
@@ -20,25 +20,49 @@ button, textarea, input, select {
 button { cursor: pointer; font-size: 13px; }
 button:hover:not(:disabled) { background: #f2f2f2; }
 button:disabled { opacity: .5; cursor: default; }
-button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible {
+button:focus-visible, textarea:focus-visible, select:focus-visible {
   outline: 2px solid #222;
   outline-offset: 2px;
 }
 
 .topbar { border-bottom: 1px solid var(--rule); }
-.topbar h1 { max-width: 1480px; margin: 0 auto; padding: 14px 24px; font-size: 17px; }
-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+.topbar-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   max-width: 1480px;
   margin: 0 auto;
-  padding: 20px 24px 24px;
-  gap: 20px 24px;
-  align-items: start;
+  padding: 12px 24px;
 }
+.topbar h1 { margin: 0; font-size: 17px; }
+main { max-width: 1480px; margin: 0 auto; padding: 20px 24px 24px; }
 
-.lesson, .checker, .editor-pane { min-width: 0; }
-.lesson { display: flex; flex-direction: column; height: max(360px, calc(100dvh - 100px)); }
+.checker, .editor-pane { min-width: 0; }
+.lesson {
+  --chat-left: max(12px, calc(100vw - 464px));
+  --chat-top: 72px;
+  position: fixed;
+  z-index: 1;
+  left: var(--chat-left);
+  top: var(--chat-top);
+  width: 400px;
+  height: 400px;
+  min-width: min(260px, calc(100vw - 24px));
+  min-height: min(210px, calc(100dvh - 24px));
+  max-width: calc(100vw - var(--chat-left) - 8px);
+  max-height: calc(100dvh - var(--chat-top) - 8px);
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px 16px;
+  overflow: hidden;
+  resize: both;
+  border: 1px solid var(--control-border);
+  background: #fff;
+  box-shadow: 0 3px 12px #0002;
+}
+.lesson[hidden] { display: none; }
+.lesson .pane-header { flex: none; cursor: move; touch-action: none; user-select: none; }
+.chat-actions { display: flex; gap: 8px; }
 .pane-header {
   display: flex;
   flex-wrap: wrap;
@@ -50,11 +74,11 @@ main {
   border-bottom: 1px solid var(--rule);
 }
 .pane-header h2 { margin: 0; font-size: 15px; }
-.status, .workspace, #welcome { color: var(--muted); }
+.status, #welcome { color: var(--muted); }
 .status { font-size: 13px; text-align: right; }
 .status.bad { font-weight: 600; }
 
-.conversation { flex: 1; overflow: auto; padding: 12px 0; }
+.conversation { flex: 1; min-height: 0; overflow: auto; padding: 12px 0; }
 #welcome { margin: 0; }
 .message { margin: 0; padding: 13px 8px 13px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .message + .message { border-top: 1px solid var(--rule); }
@@ -62,31 +86,25 @@ main {
 .message.user::before { content: "You"; }
 .message.assistant::before { content: "Qwen"; }
 .message.error::before { content: "Qwen error"; }
-.lesson-reference { flex: none; border-top: 1px solid var(--rule); padding: 8px 0; }
+.lesson-reference { border-top: 1px solid var(--rule); padding: 8px 0; }
 .lesson-reference summary { cursor: pointer; font-size: 14px; }
 .lesson-reference select { max-width: 100%; margin-top: 8px; font-size: 13px; }
-.reference-drawing { margin-top: 8px; max-height: min(160px, 15dvh); overflow: auto; }
+.reference-drawing { margin-top: 8px; max-height: min(440px, 55dvh); overflow: auto; }
 .reference-drawing img { display: block; }
 
-.composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
-textarea { width: 100%; resize: vertical; min-height: 56px; max-height: 150px; }
+.composer { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+textarea { width: 100%; resize: vertical; min-height: 56px; max-height: min(150px, 28dvh); }
 .composer button { background: #222; border-color: #222; color: #fff; }
 .composer button:hover:not(:disabled) { background: #444; }
 
-#patch-form, .check-result, .checker-actions { padding: 10px 0; }
-#patch-form label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; }
-.file-line, .checker-actions, .editor-actions { display: flex; gap: 8px; }
-.file-line input { width: 100%; min-width: 0; font: 13px/1.5 ui-monospace, monospace; }
-.workspace { margin: 4px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+.check-result, .checker-actions { padding: 10px 0; }
+.check-result:empty { display: none; }
 .check-result { border-block: 1px solid var(--rule); font-size: 14px; }
 .check-result p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.check-result ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.check-result ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: min(260px, 35dvh); overflow: auto; }
 .check-result li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 6px; margin-top: 6px; }
 .check-result li small { display: block; color: var(--muted); }
 .check-result .missing { font-weight: 600; }
-.checker-actions, .editor-actions { flex-wrap: wrap; }
-.editor-actions button[aria-pressed="true"] { background: #222; border-color: #222; color: #fff; }
-.editor-actions button[aria-pressed="true"]:hover { background: #444; }
 .editor-pane iframe {
   display: block;
   width: 100%;
@@ -96,13 +114,11 @@ textarea { width: 100%; resize: vertical; min-height: 56px; max-height: 150px; }
 }
 
 .with-editor main {
+  display: grid;
   grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
-  grid-template-areas: "lesson editor" "checker editor";
-  grid-template-rows: minmax(240px, 1fr) auto;
+  gap: 24px;
+  align-items: start;
 }
-.with-editor .lesson { grid-area: lesson; height: max(260px, min(52dvh, 510px)); }
-.with-editor .checker { grid-area: checker; }
-.with-editor .editor-pane { grid-area: editor; }
 
 .visually-hidden {
   position: absolute;
@@ -115,9 +131,8 @@ textarea { width: 100%; resize: vertical; min-height: 56px; max-height: 150px; }
 }
 
 @media (max-width: 820px) {
-  .topbar h1 { padding-inline: 12px; }
+  .topbar-content { padding-inline: 12px; }
   main, .with-editor main { grid-template-columns: 1fr; padding: 12px; }
-  .with-editor main { grid-template-areas: "editor" "lesson" "checker"; grid-template-rows: auto; }
-  .lesson, .with-editor .lesson { height: max(300px, 55dvh); }
+  .with-editor .editor-pane { grid-row: 1; }
   .editor-pane iframe { height: max(360px, 60dvh); }
 }

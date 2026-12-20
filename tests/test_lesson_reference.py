@@ -1,8 +1,9 @@
+import json
 from xml.etree import ElementTree as ET
 
 from pd_bottlerocket.lesson_reference import lesson_reference
 from pd_bottlerocket.patch_checker import LessonCheck, check_patch_snapshot
-from pd_bottlerocket.tutor import _parse_tutor_reply
+from pd_bottlerocket.tutor import LocalQwen, TalkRequest, TutorReply, _lesson_problem, _parse_tutor_reply
 
 
 def test_reference_uses_current_step_and_shows_subpatches_separately():
@@ -83,3 +84,47 @@ def test_qwen_reply_with_unrecoverable_checks_shows_prose():
     reply = _parse_tutor_reply('{"reply":"Check the clock.","checks":[{"target":"unknown"}]}', previous)
     assert reply.reply == "Check the clock."
     assert reply.checks == previous
+
+
+def test_review_of_a_finished_step_needs_new_checks():
+    clock = LessonCheck(source="metro 125")
+    request = TalkRequest(messages=[{"role": "user", "content": "Review my patch."}], checks=[clock], review=True)
+    evidence = {"valid": True, "checks": [{"passed": True}]}
+    reply = TutorReply(reply="Add a step counter.", checks=[clock])
+    assert "fresh checks" in _lesson_problem(reply, request, evidence)
+
+
+def test_tutor_retries_a_step_that_uses_an_external_counter(monkeypatch):
+    tutor = LocalQwen("http://127.0.0.1:8000/v1", "qwen-test", None)
+    request = TalkRequest(
+        path="acid.pd",
+        patch_text="#N canvas 0 0 400 250 12;\n#X obj 30 100 metro 125;\n",
+        checks=[LessonCheck(source="metro 125")],
+        messages=[{"role": "user", "content": "The clock is done. What's next?"}],
+        review=True,
+    )
+    responses = iter([
+        {"reply": "Next step: type `counter 15`.", "checks": [{"source": "counter 15"}]},
+        {
+            "reply": "Next step: use f 0 with a + 1 and mod 16 feedback loop.",
+            "advance": True,
+            "checks": [
+                {"source": "metro 125", "target": "f 0"},
+                {"source": "f 0", "target": "+ 1"},
+                {"source": "+ 1", "target": "mod 16"},
+                {"source": "mod 16", "target": "f 0", "inlet": 1},
+            ],
+        },
+    ])
+    prompts = []
+
+    def model_response(path, body):
+        prompts.append(body["messages"][-1]["content"])
+        return {"choices": [{"message": {"content": json.dumps(next(responses))}}]}
+
+    monkeypatch.setattr(tutor, "_request", model_response)
+    reply = tutor.teach(request)
+    assert "Replace the external counter" in prompts[-1]
+    assert reply.checks[-1].target == "f 0"
+    assert reply.checks[-1].inlet == 1
+    assert "<polyline" in lesson_reference(reply.checks)[0]["svg"]

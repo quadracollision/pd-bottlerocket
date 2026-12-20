@@ -10,54 +10,48 @@
 </head>
 <body>
   <header class="topbar">
-    <h1>pd-bottlerocket</h1>
+    <div class="topbar-content">
+      <h1>pd-bottlerocket</h1>
+      <button id="chat-toggle" type="button" aria-controls="lesson-chat" aria-expanded="true">Lesson chat</button>
+    </div>
   </header>
   <main>
-    <section class="lesson" aria-labelledby="lesson-title">
-      <div class="pane-header"><h2 id="lesson-title">Lesson</h2><button class="text-button" id="reset" type="button">New lesson</button></div>
-      <div id="conversation" class="conversation" aria-live="polite">
-        <p id="welcome">Ask Qwen for a step, then build it in Pd.</p>
-      </div>
+    <aside class="checker" aria-labelledby="checker-title">
+      <div class="pane-header"><h2 id="checker-title">Patch check</h2><span id="watch-status" class="status">Waiting for Browser Pd</span></div>
+      <div id="check-result" class="check-result" aria-live="polite"></div>
+      <footer class="checker-actions">
+        <button id="review" class="text-button" type="button" disabled>Ask Qwen to review</button>
+      </footer>
       <details id="lesson-reference" class="lesson-reference" hidden>
         <summary>Reference patch</summary>
         <select id="reference-canvas" aria-label="Reference canvas" hidden></select>
         <div class="reference-drawing"><img id="reference-image" alt=""></div>
       </details>
-      <form id="prompt-form" class="composer">
-        <label class="visually-hidden" for="prompt">Ask Qwen about this patch</label>
-        <textarea id="prompt" rows="2" maxlength="5000" placeholder="Ask Qwen about this patch…" required></textarea>
-        <button id="send" type="submit">Send</button>
-      </form>
-    </section>
-    <aside class="checker" aria-labelledby="checker-title">
-      <div class="pane-header"><h2 id="checker-title">Patch check</h2><span id="watch-status" class="status">No file selected</span></div>
-      <form id="patch-form">
-        <label for="patch">Saved Pd file</label>
-        <div class="file-line">
-          <input id="patch" list="patches" placeholder="my-patch.pd" autocomplete="off" spellcheck="false" required>
-          <datalist id="patches"></datalist>
-          <button id="check" type="submit">Check</button>
-        </div>
-        <p id="workspace" class="workspace"></p>
-      </form>
-      <div id="check-result" class="check-result" aria-live="polite"><p>Save a patch in Pd and select it here. Each save is checked automatically.</p></div>
-      <footer class="checker-actions">
-        <button id="runtime" class="text-button" type="button" title="Load your trusted patch in Pd" disabled>Run in Pd</button>
-        <button id="audio" class="text-button" type="button" title="Load your trusted patch and measure its audio" disabled>Check audio</button>
-        <button id="review" class="text-button" type="button" disabled>Ask Qwen to review</button>
-      </footer>
     </aside>
     <section id="editor-pane" class="editor-pane" aria-labelledby="editor-title" hidden>
       <div class="pane-header">
         <h2 id="editor-title">Browser Pd</h2>
-        <div class="editor-actions">
-          <button id="open-in-editor" class="text-button" type="button" disabled>Open saved patch</button>
-          <button id="follow-saves" class="text-button" type="button" disabled aria-pressed="false">Follow saves</button>
-          <button id="use-editor" class="text-button" type="button" disabled>Check browser patch</button>
-        </div>
+        <button id="use-editor" class="text-button" type="button" disabled>Check browser patch</button>
       </div>
       <iframe id="pd-editor" title="Live Pure Data editor"></iframe>
     </section>
   </main>
+  <section id="lesson-chat" class="lesson" aria-labelledby="lesson-title">
+    <div id="chat-titlebar" class="pane-header">
+      <h2 id="lesson-title">Lesson chat</h2>
+      <div class="chat-actions">
+        <button id="reset" type="button">New lesson</button>
+        <button id="chat-close" type="button" aria-label="Hide lesson chat">×</button>
+      </div>
+    </div>
+    <div id="conversation" class="conversation" aria-live="polite">
+      <p id="welcome">Ask Qwen for a step, then build it in Pd.</p>
+    </div>
+    <form id="prompt-form" class="composer">
+      <label class="visually-hidden" for="prompt">Ask Qwen about this patch</label>
+      <textarea id="prompt" rows="2" maxlength="5000" placeholder="Ask Qwen about this patch…" required></textarea>
+      <button id="send" type="submit">Send</button>
+    </form>
+  </section>
 </body>
 </html>

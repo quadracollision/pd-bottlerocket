@@ -68,39 +68,25 @@ and outlet objects in port order. Each list starts at port 0.
 
 ## Learn by building in Pd
 
-With your local Qwen server running, open the tutor:
-
-```sh
-uv run --offline pd-bottlerocket
-```
-
-Ask Qwen for a lesson in the browser. Build the step in Pd, save the file, and
-select it in **Patch check**. The tutor checks the saved file again when you
-save. **Ask Qwen to review** sends the current results back to the tutor.
-Use **Run in Pd** to try loading your patch and **Check audio** when you have
-an output. Those two buttons run the patch in a separate Pd process. Automatic
-checks only read the file.
-
-Open **Reference patch** under a lesson reply to see the boxes and cords for
-that step. For a step inside a subpatch, choose its canvas in the reference.
-The preview stays separate from the patch you build.
-
-Use `--workspace /path/to/patches` for a different save directory. The tutor uses
-the local oMLX endpoint at `http://127.0.0.1:8000/v1` by default. Set
-`PD_TUTOR_QWEN_URL`, `PD_TUTOR_MODEL`, or `PD_TUTOR_API_KEY` to use another
-local OpenAI-compatible setup.
-
-To open the tutor alongside a built checkout of pd-js, run:
+With your local Qwen server running and a built checkout of pd-js, open the tutor:
 
 ```sh
 uv run --offline pd-bottlerocket --pd-js /path/to/pd-js
 ```
 
-Open a saved patch in the browser pane or start a patch there. **Check browser
-patch** follows edits as you make them. **Follow saves** reloads the selected
-file when desktop Pd or the MCP writes a new version. Turn it off before
-editing that copy. The browser's Save command exports a `.pd` file for desktop
-Pd. The MCP and saved-file checker also work without pd-js.
+Ask Qwen for a lesson in **Lesson chat**. Drag the chat by its title bar and
+resize it from the lower-right corner. Build the step in Browser Pd. The
+left panel checks the live canvas as you edit. **Ask Qwen to review** sends
+the current patch. **Reference patch** below the checks shows the boxes and
+cords for the current step. Use its canvas menu to look inside a subpatch.
+
+Use Browser Pd's **File → Open** and **File → Save** to work with `.pd` files.
+To start with a particular file, pass `--patch filename.pd` and, if needed,
+`--workspace /path/to/patches`.
+
+The tutor uses the local oMLX endpoint at `http://127.0.0.1:8000/v1` by default. Set
+`PD_TUTOR_QWEN_URL`, `PD_TUTOR_MODEL`, or `PD_TUTOR_API_KEY` to use another
+local OpenAI-compatible setup.
 
 In Qwen Code, use the `learn_pd_patch` prompt and have Qwen call
 `check_pd_patch` on each save. Paths are relative to `PD_DIAGRAM_OUTPUT_DIR`,
