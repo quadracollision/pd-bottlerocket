@@ -536,7 +536,7 @@ async function loadInitialPatch(path) {
 function mountEditor() {
   document.body.classList.add("with-editor");
   editorPane.hidden = false;
-  editorFrame.src = "./editor/";
+  editorFrame.src = editorFrame.dataset.src;
 }
 
 function openPairingSettings() {

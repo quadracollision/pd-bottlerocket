@@ -25,6 +25,8 @@ def main() -> None:
         (args.output / name).write_bytes(data)
         revision = sha256(data).hexdigest()[:12]
         index = index.replace(f'="./{name}"', f'="./{name}?v={revision}"')
+    editor_revision = sha256((args.pd_js / "index.html").read_bytes()).hexdigest()[:12]
+    index = index.replace('data-src="./editor/"', f'data-src="./editor/?v={editor_revision}"')
     (args.output / "index.html").write_text(index, encoding="utf-8")
     editor = args.output / "editor"
     shutil.copytree(args.pd_js, editor, ignore=shutil.ignore_patterns(".git", ".nojekyll"))
