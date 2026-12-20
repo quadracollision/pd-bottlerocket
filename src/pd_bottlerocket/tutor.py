@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import errno
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 import json
@@ -12,7 +13,7 @@ from pathlib import Path
 import re
 import secrets
 from time import perf_counter
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 import webbrowser
 
 from mcp.server.mcpserver.exceptions import ToolError
@@ -566,7 +567,7 @@ def main() -> None:
     parser.add_argument("--workspace", type=Path, default=output_directory(), help="Folder containing lesson patches")
     parser.add_argument("--patch", default="", help="Optional initial .pd path within the workspace")
     parser.add_argument("--pd-js", type=Path, help="Local pd-js checkout with a built web/engine/pd.mjs")
-    parser.add_argument("--port", type=int, default=0, help="Local browser port (default: choose a free port)")
+    parser.add_argument("--port", type=int, default=0, help="Local port (default: 8765 in web mode, otherwise a free port)")
     parser.add_argument("--no-browser", action="store_true", help="Print the URL without opening a browser")
     parser.add_argument("--web", action="store_true", help="Connect the hosted Bottlerocket page to this computer")
     parser.add_argument("--web-origin", help="Allow the HTTPS origin of a self-hosted Bottlerocket page")
@@ -601,16 +602,22 @@ def main() -> None:
     except ValueError as exc:
         parser.error(str(exc))
     port = args.port or (8765 if web else 0)
-    with TutorServer(port, agent, args.patch, editor, web_origin) as server:
+    try:
+        server = TutorServer(port, agent, args.patch, editor, web_origin)
+    except OSError as exc:
+        if exc.errno != errno.EADDRINUSE:
+            raise
+        parser.error(f"Port {port} is already in use. Choose a different --port to run another connector.")
+    with server:
         local_url = f"http://{server.host}/"
+        print(f"pd-bottlerocket is running at {local_url}", flush=True)
         if web:
             site = HOSTED_TUTOR if args.web_origin is None else web_origin + "/"
-            print(f"pd-bottlerocket is running at {local_url}\nOpen {site} and enter this connector code: {server.token}", flush=True)
-        else:
-            site = local_url
-            print(f"pd-bottlerocket is running at {local_url}", flush=True)
-        if not args.no_browser:
-            webbrowser.open(site)
+            pairing = urlencode({"port": server.server_port, "code": server.token})
+            if args.no_browser or not webbrowser.open_new_tab(f"{site}#connect?{pairing}"):
+                print(f"Open {site} and enter this connector code: {server.token}", flush=True)
+        elif not args.no_browser:
+            webbrowser.open(local_url)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

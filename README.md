@@ -101,8 +101,11 @@ The local model server sets the tutor's output token limit.
 
 Open [Bottlerocket](https://quadracollision.github.io/pd-bottlerocket/) to use
 Browser Pd. To enable lesson chat and patch checks, run a connector on your
-computer. In **Settings**, enter the local port and connector code printed
-by the command. Settings also has **Light** and **Dark** appearance options.
+computer. It opens **Settings** with the port and connector code filled in.
+Click **Connect**. If you start it with `--no-browser`, open **Settings** and
+enter the port and code printed in the terminal. Settings also has **Light**
+and **Dark** appearance options. Under **Panel layout**, choose **Docked** or
+**Floating** for the chat, checker, reference patch, and editor.
 If your browser asks for local network access, allow it for Bottlerocket.
 
 From a Bottlerocket checkout, run `uv sync` once. Then choose an agent:
@@ -118,6 +121,9 @@ uv run pd-bottlerocket --web --allow-cloud --endpoint https://api.deepseek.com -
 uv run pd-bottlerocket --web --backend claude-code
 uv run pd-bottlerocket --web --backend codex
 ```
+
+To run two connectors, give the second one a different port, such as
+`--port 8769`. Each browser tab connects to one agent.
 
 For another agent, use `--backend command --command /path/to/agent`, adding
 `--command-arg` for any arguments. The program receives `{"messages":[…]}`

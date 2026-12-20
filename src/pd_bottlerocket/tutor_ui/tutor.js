@@ -6,13 +6,13 @@ const hosted = token === "__TUTOR_TOKEN__";
 const conversation = byId("conversation");
 const originalWelcome = byId("welcome").cloneNode(true);
 const referencePanel = byId("lesson-reference");
+const referencePane = byId("reference-pane");
 const referenceBoxes = byId("reference-boxes");
 const referenceHelp = byId("reference-help");
 const referenceHelpContent = byId("reference-help-content");
 const referenceHelpDownload = byId("reference-help-download");
 const chat = byId("lesson-chat");
 const chatToggle = byId("chat-toggle");
-const chatTitlebar = byId("chat-titlebar");
 const editorFrame = byId("pd-editor");
 const blankPatch = {name: "untitled.pd", text: "#N canvas 80 80 720 480 12;\n"};
 let referenceCanvases = [];
@@ -111,16 +111,19 @@ byId("disconnect").addEventListener("click", () => {
   adjustButtons();
 });
 
-function positionChat(left, top) {
-  const maxLeft = Math.max(8, window.innerWidth - chat.offsetWidth - 8);
-  const maxTop = Math.max(8, window.innerHeight - chat.offsetHeight - 8);
-  chat.style.setProperty("--chat-left", Math.min(Math.max(8, left), maxLeft) + "px");
-  chat.style.setProperty("--chat-top", Math.min(Math.max(8, top), maxTop) + "px");
+function positionPanel(panel, left, top) {
+  const width = panel.offsetWidth;
+  const height = panel.offsetHeight;
+  const maxLeft = Math.max(8, window.innerWidth - width - 8);
+  const maxTop = Math.max(8, window.innerHeight - height - 8);
+  panel.style.setProperty("--panel-left", Math.min(Math.max(8, left), maxLeft) + "px");
+  panel.style.setProperty("--panel-top", Math.min(Math.max(8, top), maxTop) + "px");
 }
 
-function showChat(visible) {
+function showChat(visible, focus = true) {
   chat.hidden = !visible;
   chatToggle.setAttribute("aria-expanded", String(visible));
+  if (!focus) return;
   if (visible) {
     byId("prompt").focus();
   } else {
@@ -138,23 +141,62 @@ chat.addEventListener("keydown", event => {
   if (event.key === "Escape") showChat(false);
 });
 
-let drag = null;
-chatTitlebar.addEventListener("pointerdown", event => {
-  if (event.button !== 0 || event.target.closest("button")) return;
-  const bounds = chat.getBoundingClientRect();
-  drag = {x: event.clientX - bounds.left, y: event.clientY - bounds.top};
-  chatTitlebar.setPointerCapture(event.pointerId);
-});
-chatTitlebar.addEventListener("pointermove", event => {
-  if (drag && chatTitlebar.hasPointerCapture(event.pointerId)) {
-    positionChat(event.clientX - drag.x, event.clientY - drag.y);
-  }
-});
-chatTitlebar.addEventListener("lostpointercapture", () => { drag = null; });
+const layoutKey = "pd-bottlerocket-layout";
+const panelChoices = [...settings.querySelectorAll("[data-panel]")];
+let layout;
+try {
+  layout = JSON.parse(localStorage.getItem(layoutKey));
+} catch {
+  // Keep the default positions when storage is unavailable.
+}
+let panelOrder = 1;
+for (const choice of panelChoices) {
+  const panel = byId(choice.dataset.panel);
+  const handle = panel.querySelector("[data-drag]");
+  const mode = layout?.[panel.id];
+  if (mode === "float" || mode === "dock") choice.value = mode;
+  panel.classList.toggle("floating", choice.value === "float");
+  if (panel === chat && mode === "dock") showChat(true, false);
+  choice.addEventListener("change", () => {
+    const floating = choice.value === "float";
+    panel.classList.toggle("floating", floating);
+    panel.style.removeProperty("width");
+    panel.style.removeProperty("height");
+    if (floating) panel.style.setProperty("--panel-order", ++panelOrder);
+    if (panel === chat) showChat(true, false);
+    try {
+      localStorage.setItem(layoutKey, JSON.stringify(Object.fromEntries(
+        panelChoices.map(field => [field.dataset.panel, field.value]),
+      )));
+    } catch {
+      // The chosen layout still applies in this tab.
+    }
+  });
+  panel.addEventListener("pointerdown", () => {
+    if (panel.classList.contains("floating")) panel.style.setProperty("--panel-order", ++panelOrder);
+  });
+  let drag;
+  handle.addEventListener("pointerdown", event => {
+    if (!panel.classList.contains("floating") || event.button !== 0 ||
+        !event.isPrimary || event.target.closest("button, a")) return;
+    event.preventDefault();
+    const bounds = panel.getBoundingClientRect();
+    drag = {x: event.clientX - bounds.left, y: event.clientY - bounds.top};
+    handle.setPointerCapture(event.pointerId);
+  });
+  handle.addEventListener("pointermove", event => {
+    if (drag && handle.hasPointerCapture(event.pointerId)) {
+      positionPanel(panel, event.clientX - drag.x, event.clientY - drag.y);
+    }
+  });
+  handle.addEventListener("lostpointercapture", () => { drag = undefined; });
+}
 window.addEventListener("resize", () => {
-  if (chat.hidden || !chat.style.getPropertyValue("--chat-left")) return;
-  const bounds = chat.getBoundingClientRect();
-  positionChat(bounds.left, bounds.top);
+  for (const panel of document.querySelectorAll(".floating:not([hidden])")) {
+    if (!panel.style.getPropertyValue("--panel-left")) continue;
+    const bounds = panel.getBoundingClientRect();
+    positionPanel(panel, bounds.left, bounds.top);
+  }
 });
 
 async function api(path, body, connection = connector) {
@@ -343,6 +385,7 @@ function updateReference(canvases, newStep = false) {
   const wasHidden = referencePanel.hidden;
   referenceCanvases = canvases || [];
   referencePanel.hidden = !referenceCanvases.length;
+  referencePane.hidden = referencePanel.hidden;
   select.hidden = referenceCanvases.length < 2;
   select.replaceChildren(...referenceCanvases.map((canvas, index) => new Option(canvas.title, index)));
   const retained = referenceCanvases.findIndex(canvas => canvas.title === previous);
@@ -466,6 +509,19 @@ function mountEditor() {
 
 if (hosted) {
   byId("connection-form").hidden = false;
+  if (location.hash.startsWith("#connect?")) {
+    const pairing = new URLSearchParams(location.hash.slice("#connect?".length));
+    history.replaceState(history.state, "", location.pathname + location.search);
+    const port = pairing.get("port");
+    const code = pairing.get("code");
+    if (/^\d{1,5}$/.test(port ?? "") && Number(port) > 0 && Number(port) <= 65535 &&
+        /^[A-Za-z0-9_-]{32}$/.test(code ?? "")) {
+      byId("connector-port").value = port;
+      byId("connector-code").value = code;
+      settings.showModal();
+      byId("connect").focus();
+    }
+  }
   adjustButtons();
   watchStatus("Connect an agent in Settings");
   mountEditor();
