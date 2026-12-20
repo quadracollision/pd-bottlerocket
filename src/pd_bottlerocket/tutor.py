@@ -41,9 +41,11 @@ the top, ordered left to right. To remove a cord, select it in Edit Mode and
 press Delete. Use File → Save. Avoid guessing about keyboard shortcuts.
 In Browser Pd, right-click a subpatch box and choose Open while editing.
 Alternatively turn off Edit Mode and click the box once. Turn Edit Mode
-back on in the subpatch to add boxes and cords.
+back on in the subpatch to add boxes and cords. To create a subpatch named
+drumbeat, enter the exact text `pd drumbeat` in an Object box.
 
-Return a JSON object with "reply" (plain text, at most 170 words) and "checks"
+Return only one JSON object, with no prose or code fences outside it.
+Include "reply" (plain text, at most 170 words) and "checks"
 (an array of at most eight expectations for the current step). Each check has
 "source" with the exact Pd box text and optionally "target" with the exact
 destination, plus zero-based "outlet" and "inlet" (default 0). A check can
@@ -98,6 +100,25 @@ class TalkRequest(BaseModel):
 class TutorReply(BaseModel):
     reply: str = Field(min_length=1, max_length=5000)
     checks: list[LessonCheck] = Field(default_factory=list, max_length=8)
+
+
+def _parse_tutor_reply(content: str, previous_checks: list[LessonCheck]) -> TutorReply:
+    content = re.sub(r"^<think>.*?</think>\s*", "", content, count=1, flags=re.S)
+    cleaned = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", content)
+    try:
+        return TutorReply.model_validate_json(cleaned)
+    except ValueError:
+        pass
+
+    # Qwen may repeat the lesson in prose before the structured reply.
+    for match in re.finditer(r'\{\s*"(?:reply|checks)"\s*:', cleaned):
+        try:
+            return TutorReply.model_validate_json(cleaned[match.start():])
+        except ValueError:
+            continue
+    if not content:
+        raise RuntimeError("Qwen returned no lesson text. Try again.")
+    return TutorReply(reply=content[:5000], checks=previous_checks[:8])
 
 
 def _read_check(request: CheckRequest) -> dict:
@@ -198,14 +219,7 @@ class LocalQwen:
             content = reply["choices"][0]["message"]["content"].strip()
         except (IndexError, KeyError, AttributeError, TypeError) as exc:
             raise RuntimeError("Qwen returned an empty reply. Try a shorter question.") from exc
-        content = re.sub(r"^<think>.*?</think>\s*", "", content, count=1, flags=re.S)
-        cleaned = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", content)
-        try:
-            return TutorReply.model_validate_json(cleaned)
-        except ValueError:
-            if not content:
-                raise RuntimeError("Qwen returned no lesson text. Try again.")
-            return TutorReply(reply=content[:5000], checks=request.checks[:8])
+        return _parse_tutor_reply(content, request.checks)
 
 
 class TutorServer(ThreadingHTTPServer):

@@ -167,6 +167,18 @@ function updateReference(canvases) {
 
 byId("reference-canvas").addEventListener("change", showReferenceCanvas);
 
+function scrollToReference() {
+  if (!referencePanel.open || referencePanel.hidden) return;
+  const panel = referencePanel.getBoundingClientRect();
+  const viewport = conversation.getBoundingClientRect();
+  if (panel.bottom > viewport.bottom) {
+    conversation.scrollTop += Math.min(panel.top - viewport.top, panel.bottom - viewport.bottom);
+  }
+}
+
+referencePanel.addEventListener("toggle", scrollToReference);
+byId("reference-image").addEventListener("load", scrollToReference);
+
 async function ask(text) {
   if (!text || state.talk) return;
   const prompt = byId("prompt");
