@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+from time import perf_counter
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -20,6 +21,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
 from .patch_checker import LessonCheck, saved_patch_path
+from .performance import record_tutor_reply
 from .render import output_directory
 from .server import mcp
 
@@ -152,10 +154,13 @@ class LocalQwen:
              + json.dumps(evidence, ensure_ascii=False)},
             *(message.model_dump() for message in request.messages),
         ]
+        model = self._model_name()
+        start = perf_counter()
         reply = self._request("chat/completions", {
-            "model": self._model_name(), "messages": messages, "temperature": 0.3,
+            "model": model, "messages": messages, "temperature": 0.3,
             "max_tokens": 8192, "stream": False,
         })
+        record_tutor_reply(model, reply, round((perf_counter() - start) * 1000, 2))
         try:
             content = reply["choices"][0]["message"]["content"].strip()
         except (IndexError, KeyError, AttributeError, TypeError) as exc:

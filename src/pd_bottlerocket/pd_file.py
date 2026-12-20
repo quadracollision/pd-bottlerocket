@@ -8,6 +8,7 @@ import re
 from .diagram_layout import label_lines
 from .models import NodeSpec, PatchSpec
 from .pd_validation import validate_audio_output_with_runtime, validate_pd_with_runtime
+from .performance import timed_phase
 from .render import SAFE_FILENAME, layout_patch, output_directory
 
 
@@ -149,12 +150,15 @@ def write_runtime_validated_pd(
 ) -> tuple[Path, dict[str, object]]:
     """Generate, load-test, and only then persist an executable .pd patch."""
     destination_name = filename if filename.endswith(".pd") else f"{filename}.pd"
-    patch_text = render_pd(spec)
-    syntax_validation = validate_pd_with_runtime(patch_text)
+    with timed_phase("pd_render"):
+        patch_text = render_pd(spec)
+    with timed_phase("pd_load"):
+        syntax_validation = validate_pd_with_runtime(patch_text)
     audio_options = {"quiet_after_ms": quiet_after_ms} if quiet_after_ms is not None else {}
     if stop_after_ms is not None:
         audio_options["stop_after_ms"] = stop_after_ms
-    audio_validation = validate_audio_output_with_runtime(patch_text, spec, **audio_options)
+    with timed_phase("audio_probe"):
+        audio_validation = validate_audio_output_with_runtime(patch_text, spec, **audio_options)
     validation = {"syntax": syntax_validation, "audio": audio_validation, "status": "accepted"}
     if not SAFE_PD_FILENAME.fullmatch(destination_name) or Path(destination_name).name != destination_name:
         raise ValueError("filename must be a simple safe name ending in .pd")

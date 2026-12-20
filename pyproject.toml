@@ -12,6 +12,7 @@ dependencies = [
 [project.scripts]
 pd-bottlerocket = "pd_bottlerocket.tutor:main"
 pd-bottlerocket-mcp = "pd_bottlerocket.server:main"
+pd-bottlerocket-trace = "pd_bottlerocket.trace_report:main"
 pd-qwen4-mcp = "pd_bottlerocket.server:main"
 pd-diagram-mcp = "pd_bottlerocket.server:main"
 

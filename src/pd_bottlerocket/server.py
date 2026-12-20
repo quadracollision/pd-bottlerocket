@@ -14,6 +14,7 @@ from .failure_log import log_tool_failures
 from .models import PatchSpec
 from .patch_checker import LessonCheck, check_saved_patch
 from .pd_file import write_runtime_validated_pd
+from .performance import timed_phase, trace_mcp_call
 from .render import open_diagram, write_svg
 from .templates import TEMPLATE_SUMMARIES, TEMPLATES, get_template
 
@@ -33,7 +34,7 @@ mcp = MCPServer(
         "GUI controls, numbers, and comments. Prefer a curated template when one fits. If a render call "
         "is rejected, correct the specification and call the tool again before replying to the user."
     ),
-    middleware=[log_tool_failures],
+    middleware=[trace_mcp_call, log_tool_failures],
 )
 
 
@@ -218,12 +219,15 @@ def create_pd_patch(
         "runtime_validation": validation,
     }
     if include_svg:
-        svg_path = write_svg(spec, f"{pd_path.stem}.svg")
+        with timed_phase("svg_render"):
+            svg_path = write_svg(spec, f"{pd_path.stem}.svg")
+        with timed_phase("open_preview"):
+            opened = open_diagram(svg_path)
         result.update(
             {
                 "svg_path": str(svg_path),
                 "svg_file_uri": svg_path.as_uri(),
-                "opened": open_diagram(svg_path),
+                "opened": opened,
             }
         )
     return result

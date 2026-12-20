@@ -90,6 +90,27 @@ the server can generate. For names typed into an Object box, use
 `list_pd_vanilla_objects` with a category such as `timing`, `oscillators`, or
 `effects`. Use `index` to see the available categories.
 
+## Trace a Qwen session
+
+If you use Qwen Code with `--openai-logging`, the trace command can read the
+reasoning Qwen returned and show its tool calls alongside MCP timings.
+The default Qwen log directory is `~/.local/share/qwen-coder/logs/openai`.
+Use `--qwen-dir` if your Qwen wrapper writes somewhere else.
+
+```sh
+uv run --offline pd-bottlerocket-trace --watch --reasoning --minutes 5
+```
+
+The reasoning appears after each reply finishes. Omit `--reasoning` for counts
+only, or use `--session` to select one Qwen Code session. MCP timings cover all
+recorded tool calls in the time window.
+
+Set `PD_BOTTLEROCKET_TRACE=1` in the MCP server's environment to record timings,
+including how long patch rendering, Pd loading, and the audio probe take.
+The log defaults to `~/.local/state/pd-bottlerocket/trace.jsonl` and does not
+copy tool arguments. To log raw reasoning from the tutor GUI, start the GUI
+with both `PD_BOTTLEROCKET_TRACE=1` and `PD_BOTTLEROCKET_LOG_REASONING=1`.
+
 ## Settings
 
 - `PD_DIAGRAM_PD_BINARY` points to the Pd executable if it isn't found automatically.
