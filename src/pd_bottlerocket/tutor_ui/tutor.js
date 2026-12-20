@@ -23,7 +23,6 @@ function adjustButtons() {
   byId("audio").disabled = useEditor || !state.path || state.checking;
   byId("review").disabled = !selection().path || state.talk;
   byId("use-editor").disabled = !editorPatch;
-  byId("use-editor").setAttribute("aria-pressed", String(useEditor));
   byId("open-in-editor").disabled = !editorPatch || !state.path;
   byId("follow-saves").disabled = !editorPatch || !state.path;
   byId("follow-saves").setAttribute("aria-pressed", String(followSaves));
@@ -102,7 +101,12 @@ function showResult(result) {
 
 async function checkPatch(runtime = false, audio = false) {
   const patch = selection();
-  if (!patch.path || state.checking) return;
+  if (!patch.path) {
+    watchStatus("No file selected");
+    byId("check-result").replaceChildren();
+    return;
+  }
+  if (state.checking) return;
   const snapshot = useEditor ? editorPatch : null;
   state.checking = true;
   byId("check").disabled = true;
@@ -217,7 +221,9 @@ byId("prompt").addEventListener("keydown", event => {
 byId("patch-form").addEventListener("submit", event => {
   event.preventDefault();
   state.path = byId("patch").value.trim();
-  useEditor = false;
+  if (!state.path) followSaves = false;
+  useEditor = !state.path && editorPatch !== null;
+  checkedEditorPatch = null;
   state.revision = "";
   adjustButtons();
   checkPatch();
@@ -275,13 +281,12 @@ window.addEventListener("message", event => {
 
 byId("use-editor").addEventListener("click", () => {
   if (!editorPatch) return;
-  useEditor = !useEditor;
-  if (useEditor) followSaves = false;
+  useEditor = true;
+  followSaves = false;
   checkedEditorPatch = null;
   state.revision = "";
   adjustButtons();
-  if (selection().path) checkPatch();
-  else watchStatus("No file selected");
+  checkPatch();
 });
 
 async function loadSavedInEditor(editable) {
