@@ -85,7 +85,8 @@ Qwen also receives whether the patch changed and which checks changed since
 its previous successful review.
 
 Use Browser Pd's **File → Open** and **File → Save** to work with `.pd` files.
-To start with a particular file, pass `--patch filename.pd` and, if needed,
+The tutor opens a blank patch in Edit Mode by default. To start with a
+particular file, pass `--patch filename.pd` and, if needed,
 `--workspace /path/to/patches`.
 
 The tutor uses the local oMLX endpoint at `http://127.0.0.1:8000/v1` by default. Set

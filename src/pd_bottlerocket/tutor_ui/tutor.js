@@ -8,6 +8,8 @@ const referencePanel = byId("lesson-reference");
 const chat = byId("lesson-chat");
 const chatToggle = byId("chat-toggle");
 const chatTitlebar = byId("chat-titlebar");
+const editorFrame = byId("pd-editor");
+const blankPatch = {name: "untitled.pd", text: "#N canvas 80 80 720 480 12;\n"};
 let referenceCanvases = [];
 const state = {messages: [], instructions: "", checks: [], previousReview: null, talk: false, checking: false, epoch: 0};
 let editorPatch = null;
@@ -267,30 +269,34 @@ byId("reset").addEventListener("click", () => {
 });
 
 window.addEventListener("message", event => {
-  if (event.origin !== window.location.origin || event.source !== byId("pd-editor").contentWindow) return;
+  if (event.origin !== window.location.origin || event.source !== editorFrame.contentWindow) return;
   const data = event.data;
+  if (data?.type === "pd-bottlerocket:editor-ready") {
+    loadInitialPatch(initialPatch);
+    return;
+  }
   if (data?.type !== "pd-bottlerocket:snapshot" || typeof data.name !== "string" ||
       typeof data.text !== "string" || data.text.length > 2_000_000) return;
   editorPatch = {name: data.name, text: data.text};
+  editorFrame.removeAttribute("data-loading");
   adjustButtons();
-  if (initialPatch) {
-    loadInitialPatch(initialPatch);
-    initialPatch = "";
-  }
   checkPatch();
 });
 
 byId("use-editor").addEventListener("click", () => checkPatch());
 
 async function loadInitialPatch(path) {
-  try {
-    const patch = await api("/api/editor-open?path=" + encodeURIComponent(path));
-    byId("pd-editor").contentWindow.postMessage(
-      {type: "pd-bottlerocket:open", ...patch, editable: true}, window.location.origin,
-    );
-  } catch (error) {
-    watchStatus(error.message, "bad");
+  let patch = blankPatch;
+  if (path) {
+    try {
+      patch = await api("/api/editor-open?path=" + encodeURIComponent(path));
+    } catch (error) {
+      watchStatus(error.message, "bad");
+    }
   }
+  editorFrame.contentWindow.postMessage(
+    {type: "pd-bottlerocket:open", ...patch, editable: true}, window.location.origin,
+  );
 }
 
 api("/api/session").then(session => {
@@ -298,7 +304,7 @@ api("/api/session").then(session => {
     initialPatch = session.patch;
     document.body.classList.add("with-editor");
     byId("editor-pane").hidden = false;
-    byId("pd-editor").src = "/editor/";
+    editorFrame.src = "/editor/";
   } else {
     watchStatus("Browser Pd unavailable");
   }
