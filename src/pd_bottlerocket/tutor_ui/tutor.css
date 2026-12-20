@@ -71,3 +71,17 @@ textarea { resize: vertical; min-height: 55px; max-height: 150px; }
   .lesson { height: 68dvh; min-height: 420px; }
   #welcome { margin-top: 9vh; }
 }
+
+.editor-pane { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden; min-width: 0; }
+.editor-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: end; }
+.editor-actions .text-button[aria-pressed=true] { background: var(--green-soft); }
+.editor-pane iframe { display: block; border: 0; width: 100%; height: max(570px, calc(100dvh - 188px)); }
+.with-editor main { grid-template-columns: minmax(340px, 2fr) minmax(0, 3fr); grid-template-areas: "lesson editor" "checker editor"; }
+.with-editor .lesson { grid-area: lesson; height: max(420px, calc(100dvh - 420px)); min-height: 420px; }
+.with-editor #welcome { margin: 24px auto; }
+.with-editor .checker { grid-area: checker; }
+.with-editor .editor-pane { grid-area: editor; }
+@media (max-width: 960px) {
+  .with-editor main { grid-template-columns: 1fr; grid-template-areas: "editor" "lesson" "checker"; }
+  .editor-pane iframe { height: max(440px, 60dvh); }
+}

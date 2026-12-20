@@ -86,6 +86,18 @@ the local oMLX endpoint at `http://127.0.0.1:8000/v1` by default. Set
 `PD_TUTOR_QWEN_URL`, `PD_TUTOR_MODEL`, or `PD_TUTOR_API_KEY` to use another
 local OpenAI-compatible setup.
 
+To open the tutor alongside a built checkout of pd-js, run:
+
+```sh
+uv run --offline pd-bottlerocket --pd-js /path/to/pd-js
+```
+
+Open a saved patch in the browser pane or start a patch there. **Check browser
+patch** follows edits as you make them. **Follow saves** reloads the selected
+file when desktop Pd or the MCP writes a new version. Turn it off before
+editing that copy. The browser's Save command exports a `.pd` file for desktop
+Pd. The MCP and saved-file checker also work without pd-js.
+
 In Qwen Code, use the `learn_pd_patch` prompt and have Qwen call
 `check_pd_patch` on each save. Paths are relative to `PD_DIAGRAM_OUTPUT_DIR`,
 or can be absolute paths inside that directory.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from hashlib import sha256
 import os
 from pathlib import Path
 import re
@@ -256,7 +257,19 @@ def check_saved_patch(
         modified = os.fstat(stream.fileno()).st_mtime_ns
     if len(content) > 2_000_000:
         raise ValueError("The saved patch exceeds the 2 MB lesson checker limit.")
-    patch_text = content.decode("utf-8-sig")
+    return _check_text(content.decode("utf-8-sig"), str(file), str(modified), checks, runtime, audio)
+
+
+def check_patch_snapshot(text: str, name: str, checks: list[LessonCheck] | None = None) -> dict:
+    """Check a browser editor's current document without writing or running it."""
+    digest = sha256(text.encode()).hexdigest()
+    return _check_text(text, Path(name).name, digest, checks, False, False)
+
+
+def _check_text(
+    patch_text: str, label: str, revision: str, checks: list[LessonCheck] | None,
+    runtime: bool, audio: bool,
+) -> dict:
     patch, errors = parse_saved_patch(patch_text)
     canvases = list(_canvases(patch))
     summary = []
@@ -277,18 +290,18 @@ def check_saved_patch(
             runtime_result = {"status": "unavailable", "diagnostics": "Vanilla Pd executable was not found."}
         else:
             try:
-                runtime_result = validate_pd_with_runtime(patch_text, source_path=file)
+                runtime_result = validate_pd_with_runtime(patch_text, source_path=Path(label))
             except ValueError as exc:
                 runtime_result = {"status": "failed", "diagnostics": str(exc)}
             if audio and runtime_result["status"] == "accepted":
                 try:
                     audio_result = validate_audio_output_with_runtime(
-                        patch_text, _probe_saved_canvas(patch), source_path=file,
+                        patch_text, _probe_saved_canvas(patch), source_path=Path(label),
                     )
                 except ValueError as exc:
                     audio_result = {"status": "failed", "diagnostics": str(exc)}
     return {
-        "path": str(file), "revision": str(modified), "valid": not errors,
+        "path": label, "revision": revision, "valid": not errors,
         "errors": errors, "checks": results, "canvases": summary, "runtime": runtime_result,
         "audio": audio_result,
     }

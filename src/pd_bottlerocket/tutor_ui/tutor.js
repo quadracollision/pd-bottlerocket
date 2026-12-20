@@ -5,6 +5,27 @@ const token = document.querySelector('meta[name="tutor-token"]').content;
 const conversation = byId("conversation");
 const originalWelcome = byId("welcome").cloneNode(true);
 const state = {messages: [], checks: [], path: "", revision: "", talk: false, checking: false, epoch: 0};
+let editorPatch = null;
+let checkedEditorPatch = null;
+let useEditor = false;
+let editorEnabled = false;
+let followSaves = false;
+
+function selection() {
+  if (useEditor && editorPatch) return {path: editorPatch.name, patch_text: editorPatch.text};
+  return {path: state.path};
+}
+
+function adjustButtons() {
+  byId("runtime").disabled = useEditor || !state.path || state.checking;
+  byId("audio").disabled = useEditor || !state.path || state.checking;
+  byId("review").disabled = !selection().path || state.talk;
+  byId("use-editor").disabled = !editorPatch;
+  byId("use-editor").setAttribute("aria-pressed", String(useEditor));
+  byId("open-in-editor").disabled = !editorPatch || !state.path;
+  byId("follow-saves").disabled = !editorPatch || !state.path;
+  byId("follow-saves").setAttribute("aria-pressed", String(followSaves));
+}
 
 async function api(path, body) {
   const options = {headers: {"X-Tutor-Token": token}};
@@ -33,7 +54,8 @@ function showResult(result) {
   const cordCount = result.canvases.reduce((total, canvas) => total + canvas.connections.length, 0);
   summary.textContent = result.checks.length
     ? passed + " of " + result.checks.length + " lesson checks passed."
-    : boxCount + " boxes · " + cordCount + " cords across " + result.canvases.length + " canvas" +
+    : boxCount + (boxCount === 1 ? " box · " : " boxes · ") + cordCount +
+      (cordCount === 1 ? " cord across " : " cords across ") + result.canvases.length + " canvas" +
       (result.canvases.length === 1 ? "." : "es.");
   region.replaceChildren(summary);
   const list = document.createElement("ul");
@@ -73,34 +95,37 @@ function showResult(result) {
   state.revision = result.revision;
   const ok = result.valid && passed === result.checks.length && result.audio?.status !== "failed" &&
     !["failed", "unavailable"].includes(result.runtime.status);
-  watchStatus(ok ? "Saved patch checked" : "Needs attention", ok ? "good" : "bad");
+  watchStatus(ok ? (useEditor ? "Browser patch checked" : "Saved patch checked") : "Needs attention", ok ? "good" : "bad");
 }
 
 async function checkPatch(runtime = false, audio = false) {
-  if (!state.path || state.checking) return;
+  const patch = selection();
+  if (!patch.path || state.checking) return;
+  const snapshot = useEditor ? editorPatch : null;
   state.checking = true;
   byId("check").disabled = true;
-  byId("runtime").disabled = true;
-  byId("audio").disabled = true;
-  const path = state.path;
+  adjustButtons();
   const epoch = state.epoch;
   watchStatus(audio ? "Checking audio…" : runtime ? "Running Pd…" : "Checking…");
   try {
-    const result = await api("/api/check", {path, checks: state.checks, runtime, audio});
-    if (epoch === state.epoch && path === state.path) showResult(result);
+    const result = await api("/api/check", {...patch, checks: state.checks, runtime, audio});
+    if (epoch === state.epoch && (snapshot ? useEditor && snapshot === editorPatch : !useEditor && patch.path === state.path)) {
+      showResult(result);
+      checkedEditorPatch = snapshot;
+    }
   } catch (error) {
-    if (epoch === state.epoch && path === state.path) {
+    if (epoch === state.epoch && (snapshot ? useEditor && snapshot === editorPatch : !useEditor && patch.path === state.path)) {
       const message = document.createElement("p");
       message.className = "missing";
       message.textContent = error.message;
       byId("check-result").replaceChildren(message);
-      watchStatus("Awaiting saved patch", "bad");
+      watchStatus(snapshot ? "Browser patch needs attention" : "Awaiting saved patch", "bad");
+      checkedEditorPatch = snapshot;
     }
   } finally {
     state.checking = false;
     byId("check").disabled = false;
-    byId("runtime").disabled = !state.path;
-    byId("audio").disabled = !state.path;
+    adjustButtons();
   }
 }
 
@@ -127,13 +152,14 @@ async function ask(text) {
   const pending = addMessage("assistant", "Qwen is thinking…");
   try {
     const reply = await api("/api/talk", {
-      path: state.path, messages: state.messages.slice(-24), checks: state.checks,
+      ...selection(), messages: state.messages.slice(-24), checks: state.checks,
     });
     pending.textContent = reply.reply;
     state.messages.push({role: "assistant", content: reply.reply});
     state.checks = reply.checks;
     state.revision = "";
-    if (state.path) await checkPatch();
+    checkedEditorPatch = null;
+    if (selection().path) await checkPatch();
   } catch (error) {
     state.messages.pop();
     pending.classList.add("error");
@@ -142,7 +168,7 @@ async function ask(text) {
   } finally {
     state.talk = false;
     byId("send").disabled = false;
-    byId("review").disabled = !state.path;
+    adjustButtons();
     byId("reset").disabled = false;
     conversation.scrollTop = conversation.scrollHeight;
     prompt.focus();
@@ -166,32 +192,42 @@ conversation.addEventListener("click", event => {
 byId("patch-form").addEventListener("submit", event => {
   event.preventDefault();
   state.path = byId("patch").value.trim();
+  useEditor = false;
   state.revision = "";
-  byId("review").disabled = state.talk || !state.path;
+  adjustButtons();
   checkPatch();
+  if (followSaves && state.path) loadSavedInEditor(false);
 });
 byId("runtime").addEventListener("click", () => checkPatch(true));
 byId("audio").addEventListener("click", () => checkPatch(true, true));
-byId("review").addEventListener("click", () => ask("Check my saved patch for this step. Tell me what to fix, or give me the next step if it passes."));
+byId("review").addEventListener("click", () => ask("Check my current patch for this step. Tell me what to fix, or give me the next step if it passes."));
 byId("reset").addEventListener("click", () => {
   state.messages = [];
   state.checks = [];
   state.epoch += 1;
   state.revision = "";
+  checkedEditorPatch = null;
   conversation.replaceChildren(originalWelcome.cloneNode(true));
   byId("prompt").value = "";
-  if (state.path) checkPatch();
+  if (selection().path) checkPatch();
   byId("prompt").focus();
 });
 
 let polling = false;
 setInterval(async () => {
+  if (useEditor) {
+    if (editorPatch !== checkedEditorPatch) await checkPatch();
+    return;
+  }
   if (polling || state.checking || !state.path) return;
   polling = true;
   const path = state.path;
   try {
     const saved = await api("/api/revision?path=" + encodeURIComponent(path));
-    if (path === state.path && saved.revision !== state.revision) await checkPatch();
+    if (path === state.path && saved.revision !== state.revision) {
+      if (followSaves) await loadSavedInEditor(false);
+      await checkPatch();
+    }
   } catch (error) {
     if (path === state.path) watchStatus("Awaiting saved patch", "bad");
   } finally {
@@ -199,8 +235,71 @@ setInterval(async () => {
   }
 }, 1800);
 
+window.addEventListener("message", event => {
+  if (!editorEnabled || event.origin !== window.location.origin || event.source !== byId("pd-editor").contentWindow) return;
+  const data = event.data;
+  if (data?.type !== "pd-bottlerocket:snapshot" || typeof data.name !== "string" ||
+      typeof data.text !== "string" || data.text.length > 2_000_000) return;
+  const first = editorPatch === null;
+  editorPatch = {name: data.name, text: data.text};
+  if (first && !state.path) useEditor = true;
+  adjustButtons();
+  if (useEditor) checkPatch();
+});
+
+byId("use-editor").addEventListener("click", () => {
+  if (!editorPatch) return;
+  useEditor = !useEditor;
+  if (useEditor) followSaves = false;
+  checkedEditorPatch = null;
+  state.revision = "";
+  adjustButtons();
+  if (selection().path) checkPatch();
+  else watchStatus("No file selected");
+});
+
+async function loadSavedInEditor(editable) {
+  if (!state.path) return;
+  const path = state.path;
+  try {
+    const patch = await api("/api/editor-open?path=" + encodeURIComponent(path));
+    if (state.path !== path || (!editable && !followSaves)) return;
+    byId("pd-editor").contentWindow.postMessage(
+      {type: "pd-bottlerocket:open", ...patch, editable}, window.location.origin,
+    );
+  } catch (error) {
+    watchStatus(error.message, "bad");
+  }
+}
+
+byId("open-in-editor").addEventListener("click", async () => {
+  followSaves = false;
+  useEditor = true;
+  adjustButtons();
+  await loadSavedInEditor(true);
+});
+
+byId("follow-saves").addEventListener("click", async () => {
+  followSaves = !followSaves;
+  if (followSaves) {
+    useEditor = false;
+    state.revision = "";
+  }
+  adjustButtons();
+  if (followSaves) {
+    await loadSavedInEditor(false);
+    await checkPatch();
+  }
+});
+
 api("/api/session").then(session => {
   byId("workspace").textContent = session.workspace;
+  if (session.editor) {
+    editorEnabled = true;
+    document.body.classList.add("with-editor");
+    byId("editor-pane").hidden = false;
+    byId("pd-editor").src = "/editor/";
+  }
   for (const path of session.files) {
     const option = document.createElement("option");
     option.value = path;

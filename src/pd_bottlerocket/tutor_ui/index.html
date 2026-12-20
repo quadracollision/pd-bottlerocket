@@ -50,6 +50,17 @@
         <button id="review" class="text-button" type="button" disabled>Ask Qwen to review</button>
       </footer>
     </aside>
+    <section id="editor-pane" class="editor-pane" aria-labelledby="editor-title" hidden>
+      <div class="pane-header">
+        <h2 id="editor-title">Browser Pd</h2>
+        <div class="editor-actions">
+          <button id="open-in-editor" class="text-button" type="button" disabled>Open saved patch</button>
+          <button id="follow-saves" class="text-button" type="button" disabled aria-pressed="false">Follow saves</button>
+          <button id="use-editor" class="text-button" type="button" disabled aria-pressed="false">Check browser patch</button>
+        </div>
+      </div>
+      <iframe id="pd-editor" title="Live Pure Data editor"></iframe>
+    </section>
   </main>
 </body>
 </html>

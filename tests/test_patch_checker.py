@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from pd_bottlerocket.patch_checker import LessonCheck, check_saved_patch, parse_saved_patch
+from pd_bottlerocket.patch_checker import LessonCheck, check_patch_snapshot, check_saved_patch, parse_saved_patch
 from pd_bottlerocket.pd_validation import find_pd_binary
 
 
@@ -51,6 +51,20 @@ def test_reports_invalid_cord_and_rejects_outside_paths(tmp_path: Path) -> None:
 def test_parse_reports_an_unterminated_record() -> None:
     _, errors = parse_saved_patch("#N canvas 0 0 400 300 12;\n#X obj 20 20 f 0")
     assert errors == ["Line 2: missing record terminator."]
+
+
+def test_browser_snapshot_checks_committed_edits_without_a_saved_file(tmp_path: Path) -> None:
+    original = "#N canvas 0 0 400 300 12;\n#X obj 20 20 f 0;\n"
+    connected = original + "#X obj 20 55 mod 5;\n#X connect 1 0 0 1;\n"
+    name = str(tmp_path / "browser.pd")
+    check = LessonCheck(source="mod 5", target="f 0", inlet=1)
+    before = check_patch_snapshot(original, name, [check])
+    after = check_patch_snapshot(connected, name, [check])
+    assert before["revision"] != after["revision"]
+    assert not before["checks"][0]["passed"]
+    assert after["checks"][0]["passed"]
+    assert after["runtime"]["status"] == "skipped"
+    assert not Path(name).exists()
 
 
 @pytest.mark.parametrize(("gain", "status"), [(0.1, "audible"), (1.2, "failed")])

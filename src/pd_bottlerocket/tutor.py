@@ -13,14 +13,14 @@ import re
 import secrets
 from time import perf_counter
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 import webbrowser
 
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
-from .patch_checker import LessonCheck, saved_patch_path
+from .patch_checker import LessonCheck, check_patch_snapshot, saved_patch_path
 from .performance import record_tutor_reply
 from .render import output_directory
 from .server import mcp
@@ -49,6 +49,22 @@ Do not create or write a patch. Do not claim a behavior has been tested without
 evidence. Preserve the current checks if the learner is still fixing this step."""
 
 PREFERRED_QWEN_MODEL = "Qwen4-35B-A3B-oQ4h-mtp"
+EDITOR_TYPES = {
+    ".html": "text/html", ".mjs": "text/javascript", ".css": "text/css",
+    ".pd": "text/plain", ".wav": "audio/wav", ".json": "application/json",
+    ".ttf": "font/ttf", ".wasm": "application/wasm", ".txt": "text/plain",
+}
+EDITOR_ADAPTER = b"""
+import { connectTutor } from './tutor-bridge.mjs';
+connectTutor(
+  () => current && !busy ? { name: current, text: sourceText(files.get(current)) } : null,
+  ({ name, text, editable }) => run(async () => {
+    await open(name, new Map([[name, text]]));
+    setEditing(editable);
+  }),
+);
+"""
+
 
 class TutorMessage(BaseModel):
     role: str = Field(pattern=r"^(user|assistant)$")
@@ -60,12 +76,14 @@ class CheckRequest(BaseModel):
     checks: list[LessonCheck] = Field(default_factory=list, max_length=30)
     runtime: bool = False
     audio: bool = False
+    patch_text: str | None = Field(default=None, max_length=2_000_000)
 
 
 class TalkRequest(BaseModel):
     path: str = Field(default="", max_length=4096)
     messages: list[TutorMessage] = Field(min_length=1, max_length=24)
     checks: list[LessonCheck] = Field(default_factory=list, max_length=30)
+    patch_text: str | None = Field(default=None, max_length=2_000_000)
 
 
 class TutorReply(BaseModel):
@@ -74,7 +92,9 @@ class TutorReply(BaseModel):
 
 
 def _read_check(request: CheckRequest) -> dict:
-    result = asyncio.run(mcp.call_tool("check_pd_patch", request.model_dump()))
+    if request.patch_text is not None:
+        return check_patch_snapshot(request.patch_text, request.path, request.checks)
+    result = asyncio.run(mcp.call_tool("check_pd_patch", request.model_dump(exclude={"patch_text"})))
     if result.structured_content is not None:
         return result.structured_content
     return json.loads(result.content[0].text)
@@ -131,8 +151,12 @@ class LocalQwen:
         evidence: dict = {"note": "No saved patch selected yet."}
         if request.path:
             try:
-                evidence = _read_check(CheckRequest(path=request.path, checks=request.checks))
-            except ToolError as exc:
+                evidence = _read_check(CheckRequest(
+                    path=request.path, checks=request.checks, patch_text=request.patch_text,
+                ))
+                if request.patch_text is not None:
+                    evidence["note"] = "This is the live browser Pd canvas. Edits are checked without saving."
+            except (ToolError, ValueError) as exc:
                 evidence = {"note": str(exc)}
         if last_probe and (evidence.get("path"), evidence.get("revision")) == (
             last_probe["path"], last_probe["revision"],
@@ -176,10 +200,11 @@ class LocalQwen:
 
 
 class TutorServer(ThreadingHTTPServer):
-    def __init__(self, port: int, qwen: LocalQwen, patch: str = ""):
+    def __init__(self, port: int, qwen: LocalQwen, patch: str = "", editor: Path | None = None):
         super().__init__(("127.0.0.1", port), TutorHandler)
         self.qwen = qwen
         self.patch = patch
+        self.editor = editor
         self.last_probe: dict | None = None
         self.token = secrets.token_urlsafe(24)
         self.host = f"127.0.0.1:{self.server_port}"
@@ -188,14 +213,18 @@ class TutorServer(ThreadingHTTPServer):
 class TutorHandler(BaseHTTPRequestHandler):
     server: TutorServer
 
-    def _send(self, code: int, body: bytes, mime: str) -> None:
+    def _send(self, code: int, body: bytes, mime: str, *, editor: bool = False) -> None:
         self.send_response(code)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy",
-                         "default-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+        policy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+        if editor:
+            policy = ("default-src 'self'; frame-ancestors 'self'; base-uri 'none'; "
+                      "script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; "
+                      "worker-src 'self' blob:; img-src 'self' data: blob:; media-src 'self' blob:")
+        self.send_header("Content-Security-Policy", policy)
         self.end_headers()
         self.wfile.write(body)
 
@@ -226,12 +255,25 @@ class TutorHandler(BaseHTTPRequestHandler):
             if name == "index.html":
                 body = body.replace(b"__TUTOR_TOKEN__", self.server.token.encode())
             self._send(200, body, mime)
+        elif url.path.startswith("/editor/") and self.server.editor is not None:
+            self._send_editor(url.path.removeprefix("/editor/"))
         elif url.path == "/api/session":
             root = output_directory().expanduser().resolve()
             self._json(200, {
                 "workspace": str(root), "patch": self.server.patch,
                 "files": sorted(p.name for p in root.glob("*.pd") if p.is_file())[:150],
+                "editor": self.server.editor is not None,
             })
+        elif url.path == "/api/editor-open" and self.server.editor is not None:
+            try:
+                file = saved_patch_path(parse_qs(url.query).get("path", [""])[0])
+                with file.open("rb") as stream:
+                    contents = stream.read(2_000_001)
+                if len(contents) > 2_000_000:
+                    raise ValueError("This patch exceeds the 2 MB browser preview limit.")
+                self._json(200, {"name": file.name, "text": contents.decode("utf-8-sig")})
+            except (OSError, ValueError) as exc:
+                self._json(400, {"error": str(exc)})
         elif url.path == "/api/revision":
             try:
                 file = saved_patch_path(parse_qs(url.query).get("path", [""])[0])
@@ -241,12 +283,31 @@ class TutorHandler(BaseHTTPRequestHandler):
         else:
             self._json(404, {"error": "Page not found."})
 
+    def _send_editor(self, name: str) -> None:
+        root = self.server.editor
+        if root is None:
+            return
+        if name == "tutor-bridge.mjs":
+            body = files("pd_bottlerocket").joinpath("tutor_ui", name).read_bytes()
+            self._send(200, body, EDITOR_TYPES[".mjs"], editor=True)
+            return
+        path = (root / unquote(name or "index.html")).resolve()
+        mime = EDITOR_TYPES.get(path.suffix)
+        if not path.is_relative_to(root) or mime is None or not path.is_file():
+            self._json(404, {"error": "Pd editor asset not found."})
+            return
+        body = path.read_bytes()
+        if path == root / "app.mjs":
+            body += EDITOR_ADAPTER
+        self._send(200, body, mime, editor=True)
+
     def do_POST(self):
         if not self._trusted_request():
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 160_000:
+            limit = 2_400_000 if self.server.editor is not None else 160_000
+            if not 0 < length <= limit:
                 raise ValueError("Invalid tutor request size.")
             data = self.rfile.read(length)
             if self.path == "/api/check":
@@ -283,16 +344,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", type=Path, default=output_directory(), help="Folder containing lesson patches")
     parser.add_argument("--patch", default="", help="Optional initial .pd path within the workspace")
+    parser.add_argument("--pd-js", type=Path, help="Local pd-js checkout with a built web/engine/pd.mjs")
     parser.add_argument("--port", type=int, default=0, help="Local browser port (default: choose a free port)")
     parser.add_argument("--no-browser", action="store_true", help="Print the URL without opening a browser")
     args = parser.parse_args()
+    editor = (args.pd_js.expanduser() / "web").resolve() if args.pd_js else None
+    if editor is not None and not (editor / "engine" / "pd.mjs").is_file():
+        parser.error("Build the pd-js checkout before using --pd-js.")
     os.environ["PD_DIAGRAM_OUTPUT_DIR"] = str(args.workspace.expanduser().resolve())
     url = os.environ.get("PD_TUTOR_QWEN_URL", "http://127.0.0.1:8000/v1")
     api_key = os.environ.get("PD_TUTOR_API_KEY")
     if api_key is None and url.rstrip("/") == "http://127.0.0.1:8000/v1":
         api_key = _omlx_api_key()
     qwen = LocalQwen(url, os.environ.get("PD_TUTOR_MODEL"), api_key)
-    with TutorServer(args.port, qwen, args.patch) as server:
+    with TutorServer(args.port, qwen, args.patch, editor) as server:
         local_url = f"http://{server.host}/"
         print(f"pd-bottlerocket is running at {local_url}", flush=True)
         if not args.no_browser:
