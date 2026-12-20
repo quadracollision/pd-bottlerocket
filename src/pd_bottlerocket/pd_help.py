@@ -109,7 +109,11 @@ def _help_comments(source: str, operator: str) -> list[str]:
             )
             if nearest_box[1] in topics:
                 descriptions.append(text)
-    return list(dict.fromkeys([*descriptions, *(text for _, _, text in sorted(comments[False]))]))
+    unique = {}
+    for text in (*descriptions, *(text for _, _, text in sorted(comments[False]))):
+        # Some help patches repeat a reference description with different punctuation.
+        unique.setdefault(text.removesuffix("."), text)
+    return list(unique.values())
 
 
 def read_pd_help(operator: str, directories: Sequence[Path]) -> dict | None:

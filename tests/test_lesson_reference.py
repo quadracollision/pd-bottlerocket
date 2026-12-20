@@ -164,6 +164,25 @@ def test_local_pd_help_uses_the_vanilla_reference_for_a_shared_operator(tmp_path
     assert read_pd_help("../binops", [tmp_path]) is None
 
 
+def test_help_deduplicates_float_descriptions_with_a_trailing_period(tmp_path):
+    original = (
+        "#N canvas 0 0 450 300 12;\n"
+        "#X obj 20 40 float;\n"
+        "#X text 75 40 - store a (floating point) number;\n"
+        "#X text 20 65 A bang outputs the stored number.;\n"
+        "#N canvas 0 0 450 300 reference 0;\n"
+        "#X obj 20 40 float;\n"
+        "#X text 75 40 - store a (floating point) number.;\n"
+        "#X restore 20 100 pd reference;\n"
+    )
+    (tmp_path / "float-help.pd").write_text(original)
+    help_patch = read_pd_help("f", [tmp_path])
+    assert help_patch["comments"] == [
+        "- store a (floating point) number.", "A bang outputs the stored number.",
+    ]
+    assert help_patch["source"] == original
+
+
 def test_qwen_prose_before_json_keeps_the_reference_checks():
     reply = _parse_tutor_reply(
         'Add the clock.\n\n'
